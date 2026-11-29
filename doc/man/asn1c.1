@@ -215,9 +215,18 @@ Helps prevent namespace collisions.
 .TP
 \-fno\-ctx\-members
 Do not embed the \f[CR]asn_struct_ctx_t _asn_ctx\f[R] member into generated
-structures; emit the \f[CR]ASN_CTX_OFFSET_EXTERNAL\f[R] sentinel in the type
-specifics instead. Decode such code through \f[CR]ber_decode_ctx()\f[R] /
-\f[CR]asn_decode_ctx()\f[R], passing a caller\-owned
+structures or into the fixed string types (\f[CR]OCTET_STRING_t\f[R],
+\f[CR]BIT_STRING_t\f[R], \f[CR]ANY_t\f[R]); emit the
+\f[CR]ASN_CTX_OFFSET_EXTERNAL\f[R] sentinel in the type specifics instead.
+The flag also writes \f[CR]#define ASN1C_NO_CTX_MEMBERS 1\f[R] into the
+generated \f[CR]asn_config.h\f[R], so skeletons compiled inside the project
+drop the member too; when linking a prebuilt skeletons library, build it with
+\f[CR]\-DASN1C_NO_CTX_MEMBERS\f[R] (a build\-wide mode; mixing layouts is
+ABI\-unsafe). Under the macro \f[CR]ANY_t\f[R] is layout\-identical to
+\f[CR]OCTET_STRING_t\f[R] and its \f[CR]size\f[R] field is \f[CR]size_t\f[R]
+(was \f[CR]int\f[R]). Decode such code through the \f[CR]*_decode_ctx()\f[R]
+entry points, e.g. \f[CR]ber_decode_ctx()\f[R] / \f[CR]asn_decode_ctx()\f[R],
+passing a caller\-owned
 \f[CR]asn_struct_external_ctx_t\f[R] arena (zero\-initialized once, reused
 across \f[CR]RC_WMORE\f[R] resumes, reset with
 \f[CR]asn_struct_external_ctx_reset()\f[R]); see \f[CR]constr_TYPE.h\f[R].

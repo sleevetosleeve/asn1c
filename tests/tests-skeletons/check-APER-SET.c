@@ -699,7 +699,10 @@ ANY_test_oer_cbor(void) {
     memset(&source, 0xff, sizeof(source));
     source.buf = payload;
     source.size = 2;
+    /* Under ASN1C_NO_CTX_MEMBERS there is no embedded _asn_ctx. */
+#ifndef ASN1C_NO_CTX_MEMBERS
     memset(&source._asn_ctx, 0, sizeof(source._asn_ctx));
+#endif
     enc = ANY_encode_oer(&asn_DEF_ANY, 0, &source, ANY_test_collect, &out);
     assert(enc.encoded == 3 && out.size == 3);
     dec = ANY_decode_oer(0, &asn_DEF_ANY, 0, (void **)&decoded, out.bytes, out.size);
@@ -748,7 +751,10 @@ ANY_test_text_codecs(void) {
     memset(&source, 0xff, sizeof(source));
     source.buf = payload;
     source.size = 2;
+    /* Under ASN1C_NO_CTX_MEMBERS there is no embedded _asn_ctx. */
+#ifndef ASN1C_NO_CTX_MEMBERS
     memset(&source._asn_ctx, 0, sizeof(source._asn_ctx));
+#endif
     enc = ANY_encode_jer(&asn_DEF_ANY, 0, &source, 0, 0, ANY_test_collect, &out);
     assert(enc.encoded == 6 && out.size == 6 && !memcmp(out.bytes, jer, 6));
     dec = ANY_decode_jer(0, &asn_DEF_ANY, 0, (void **)&decoded, jer, sizeof(jer) - 1);

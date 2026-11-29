@@ -197,6 +197,41 @@ symmetry and pass the arena through `asn_codec_ctx_t` unchanged.
 - Thread safety: one arena per decode operation; never shared across threads
   (same rule as the stack-allocated `asn_codec_ctx_t` requirement).
 
+## Extension to the fixed string types (2026-11-28)
+
+`-fno-ctx-members` also removes `_asn_ctx` from the fixed skeleton types
+`OCTET_STRING_t`, `BIT_STRING_t`, `ANY_t` (and thereby all `XxxString_t`
+typedefs, plus `BMPString_t`/`UniversalString_t` which alias them):
+
+- The members are guarded by `#ifndef ASN1C_NO_CTX_MEMBERS` in the three
+  headers; the flag makes `asn1c` write `#define ASN1C_NO_CTX_MEMBERS 1` into
+  the generated `asn_config.h`, so every translation unit in the project
+  (including the copied skeletons) agrees on the layout. A prebuilt skeletons
+  library must be rebuilt with `-DASN1C_NO_CTX_MEMBERS`. This is a build-wide
+  mode by design: mixing layouts is ABI-unsafe.
+- The fixed specifics (`asn_SPC_OCTET_STRING_specs` etc.) record
+  `OCTET_STRING_CTX_OFFSET` / `BIT_STRING_CTX_OFFSET` / `ANY_CTX_OFFSET`
+  (sentinel under the macro), and the `offsetof(...)` validation sites
+  (`constr_SET.c`, `OCTET_STRING_ber.c`, `ANY*.c`) use those macros.
+- Under the macro `ANY_t` is `typedef OCTET_STRING_t ANY_t` (layout-identical,
+  `size_t size` instead of `int size`), so the ANY codec adapters decode
+  directly into the heap `ANY_t` — no stack view, and the arena keys on the
+  real, stable value address (the stack-view shuttle collided across
+  sequential ANYs; that was the PKIX1 failure fixed in #26).
+- The octet-string BER/CER `_stack` scratch in `ctx->ptr` is a linked chain,
+  so arena frames carry a `ptr_is_stack` flag (set via
+  `asn_get_struct_ctx_stack()` at the three string fetch sites) and
+  `asn_struct_external_ctx_reset()` frees the whole chain via
+  `asn__free_decode_stack()` instead of just the head.
+- `_xer_decode_state` (XER incremental hex/base64 state) deliberately stays
+  embedded in `OCTET_STRING_t` for now — it is not `asn_struct_ctx_t` and would
+  need its own arena slot; possible follow-up.
+- Test-suite note: the `tests-skeletons` unit tests call the plain entry points
+  on string types and therefore only run in default mode (under the macro, plain
+  entry points return a clean `RC_FAIL` by design). Macro-mode coverage lives
+  in `tests-c-compiler` `check-610.-fno-ctx-members.c`, the smoke
+  `check-ext-ctx.sh` StrMsg vector, and the PKIX1 example `make check`.
+
 ## Rollout plan
 
 1. Phase 0 — BER/CER (shared machinery), arena + helpers + `ber_decode_ctx`,
@@ -247,6 +282,9 @@ pass the existing suites.
   decode calls) survive array growth — fixes a heap-use-after-free in SET-OF
   BER decode of the PKIX1 certificate with >8 live frames under
   -fno-ctx-members (ASan).
+- 2026-11-28: fixed string types (OCTET_STRING_t/BIT_STRING_t/ANY_t) join the
+  flag under the ASN1C_NO_CTX_MEMBERS macro; ANY_t becomes a typedef of
+  OCTET_STRING_t in this mode and the ANY adapters drop the stack view.
 - 2026-11-28: fetch rule changed from "arena wins whenever present" to "arena
   only for the sentinel offset" — the PKIX1 example (ANY members decoded via
   stack view structs in ANY.c's ANY_text_prepare) collided in the arena because

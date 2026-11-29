@@ -679,6 +679,254 @@ asn_TYPE_descriptor_t asn_DEF_Wrap = {
 };
 
 
+/*** <<< INCLUDES [NamedBits] >>> ***/
+
+#include <BIT_STRING.h>
+
+/*** <<< DEPS [NamedBits] >>> ***/
+
+typedef enum NamedBits {
+	NamedBits_zero	= 0,
+	NamedBits_one	= 1,
+	NamedBits_two	= 2
+} e_NamedBits;
+
+/*** <<< TYPE-DECLS [NamedBits] >>> ***/
+
+typedef BIT_STRING_t	 NamedBits_t;
+
+/*** <<< FUNC-DECLS [NamedBits] >>> ***/
+
+extern asn_TYPE_descriptor_t asn_DEF_NamedBits;
+extern const asn_OCTET_STRING_specifics_t asn_SPC_NamedBits_specs_17;
+asn_struct_free_f NamedBits_free;
+asn_struct_print_f NamedBits_print;
+asn_constr_check_f NamedBits_constraint;
+ber_type_decoder_f NamedBits_decode_ber;
+der_type_encoder_f NamedBits_encode_der;
+xer_type_decoder_f NamedBits_decode_xer;
+xer_type_encoder_f NamedBits_encode_xer;
+cbor_type_decoder_f NamedBits_decode_cbor;
+cbor_type_encoder_f NamedBits_encode_cbor;
+
+/*** <<< CODE [NamedBits] >>> ***/
+
+/*
+ * This type is implemented using BIT_STRING,
+ * so here we adjust the DEF accordingly.
+ */
+
+/*** <<< STAT-DEFS [NamedBits] >>> ***/
+
+const asn_OCTET_STRING_specifics_t asn_SPC_NamedBits_specs_17 = {
+	sizeof(BIT_STRING_t),
+	ASN_CTX_OFFSET_EXTERNAL,
+	ASN_OSUBV_BIT,
+	1	/* Has NamedBitList: trailing 0 bits are insignificant */
+};
+static const ber_tlv_tag_t asn_DEF_NamedBits_tags_17[] = {
+	(ASN_TAG_CLASS_UNIVERSAL | (3 << 2))
+};
+asn_TYPE_descriptor_t asn_DEF_NamedBits = {
+	"NamedBits",
+	"NamedBits",
+	&asn_OP_BIT_STRING,
+	asn_DEF_NamedBits_tags_17,
+	sizeof(asn_DEF_NamedBits_tags_17)
+		/sizeof(asn_DEF_NamedBits_tags_17[0]), /* 1 */
+	asn_DEF_NamedBits_tags_17,	/* Same as above */
+	sizeof(asn_DEF_NamedBits_tags_17)
+		/sizeof(asn_DEF_NamedBits_tags_17[0]), /* 1 */
+	{
+#if !defined(ASN_DISABLE_OER_SUPPORT)
+		0,
+#endif  /* !defined(ASN_DISABLE_OER_SUPPORT) */
+#if !defined(ASN_DISABLE_UPER_SUPPORT) || !defined(ASN_DISABLE_APER_SUPPORT)
+		0,
+#endif  /* !defined(ASN_DISABLE_UPER_SUPPORT) || !defined(ASN_DISABLE_APER_SUPPORT) */
+#if !defined(ASN_DISABLE_JER_SUPPORT)
+		0,
+#endif  /* !defined(ASN_DISABLE_JER_SUPPORT) */
+		BIT_STRING_constraint
+	},
+	0, 0,	/* Defined elsewhere */
+	&asn_SPC_NamedBits_specs_17	/* Additional specs */
+};
+
+
+/*** <<< INCLUDES [StrMsg] >>> ***/
+
+#include <OCTET_STRING.h>
+#include <BIT_STRING.h>
+#include "NamedBits.h"
+#include <ANY.h>
+#include <constr_SEQUENCE.h>
+
+/*** <<< TYPE-DECLS [StrMsg] >>> ***/
+
+typedef struct StrMsg {
+	OCTET_STRING_t	 os;
+	BIT_STRING_t	 bs;
+	NamedBits_t	 nbs;
+	ANY_t	 a;
+	ANY_t	 b;
+} StrMsg_t;
+
+/*** <<< FUNC-DECLS [StrMsg] >>> ***/
+
+extern asn_TYPE_descriptor_t asn_DEF_StrMsg;
+
+/*** <<< STAT-DEFS [StrMsg] >>> ***/
+
+static asn_TYPE_member_t asn_MBR_StrMsg_21[] = {
+	{ ATF_NOFLAGS, 0, offsetof(struct StrMsg, os),
+		.tag = (ASN_TAG_CLASS_CONTEXT | (0 << 2)),
+		.tag_mode = -1,	/* IMPLICIT tag at current level */
+		.type = &asn_DEF_OCTET_STRING,
+		.type_selector = 0,
+		{
+#if !defined(ASN_DISABLE_OER_SUPPORT)
+			.oer_constraints = 0,
+#endif  /* !defined(ASN_DISABLE_OER_SUPPORT) */
+#if !defined(ASN_DISABLE_UPER_SUPPORT) || !defined(ASN_DISABLE_APER_SUPPORT)
+			.per_constraints = 0,
+#endif  /* !defined(ASN_DISABLE_UPER_SUPPORT) || !defined(ASN_DISABLE_APER_SUPPORT) */
+#if !defined(ASN_DISABLE_JER_SUPPORT)
+			.jer_constraints = 0,
+#endif  /* !defined(ASN_DISABLE_JER_SUPPORT) */
+			.general_constraints = 0
+		},
+		0, 0, /* No default value */
+		.name = "os"
+		},
+	{ ATF_NOFLAGS, 0, offsetof(struct StrMsg, bs),
+		.tag = (ASN_TAG_CLASS_CONTEXT | (1 << 2)),
+		.tag_mode = -1,	/* IMPLICIT tag at current level */
+		.type = &asn_DEF_BIT_STRING,
+		.type_selector = 0,
+		{
+#if !defined(ASN_DISABLE_OER_SUPPORT)
+			.oer_constraints = 0,
+#endif  /* !defined(ASN_DISABLE_OER_SUPPORT) */
+#if !defined(ASN_DISABLE_UPER_SUPPORT) || !defined(ASN_DISABLE_APER_SUPPORT)
+			.per_constraints = 0,
+#endif  /* !defined(ASN_DISABLE_UPER_SUPPORT) || !defined(ASN_DISABLE_APER_SUPPORT) */
+#if !defined(ASN_DISABLE_JER_SUPPORT)
+			.jer_constraints = 0,
+#endif  /* !defined(ASN_DISABLE_JER_SUPPORT) */
+			.general_constraints = 0
+		},
+		0, 0, /* No default value */
+		.name = "bs"
+		},
+	{ ATF_NOFLAGS, 0, offsetof(struct StrMsg, nbs),
+		.tag = (ASN_TAG_CLASS_CONTEXT | (2 << 2)),
+		.tag_mode = -1,	/* IMPLICIT tag at current level */
+		.type = &asn_DEF_NamedBits,
+		.type_selector = 0,
+		{
+#if !defined(ASN_DISABLE_OER_SUPPORT)
+			.oer_constraints = 0,
+#endif  /* !defined(ASN_DISABLE_OER_SUPPORT) */
+#if !defined(ASN_DISABLE_UPER_SUPPORT) || !defined(ASN_DISABLE_APER_SUPPORT)
+			.per_constraints = 0,
+#endif  /* !defined(ASN_DISABLE_UPER_SUPPORT) || !defined(ASN_DISABLE_APER_SUPPORT) */
+#if !defined(ASN_DISABLE_JER_SUPPORT)
+			.jer_constraints = 0,
+#endif  /* !defined(ASN_DISABLE_JER_SUPPORT) */
+			.general_constraints = 0
+		},
+		0, 0, /* No default value */
+		.name = "nbs"
+		},
+	{ ATF_NOFLAGS, 0, offsetof(struct StrMsg, a),
+		.tag = (ASN_TAG_CLASS_CONTEXT | (3 << 2)),
+		.tag_mode = +1,	/* EXPLICIT tag at current level */
+		.type = &asn_DEF_ANY,
+		.type_selector = 0,
+		{
+#if !defined(ASN_DISABLE_OER_SUPPORT)
+			.oer_constraints = 0,
+#endif  /* !defined(ASN_DISABLE_OER_SUPPORT) */
+#if !defined(ASN_DISABLE_UPER_SUPPORT) || !defined(ASN_DISABLE_APER_SUPPORT)
+			.per_constraints = 0,
+#endif  /* !defined(ASN_DISABLE_UPER_SUPPORT) || !defined(ASN_DISABLE_APER_SUPPORT) */
+#if !defined(ASN_DISABLE_JER_SUPPORT)
+			.jer_constraints = 0,
+#endif  /* !defined(ASN_DISABLE_JER_SUPPORT) */
+			.general_constraints = 0
+		},
+		0, 0, /* No default value */
+		.name = "a"
+		},
+	{ ATF_NOFLAGS, 0, offsetof(struct StrMsg, b),
+		.tag = (ASN_TAG_CLASS_CONTEXT | (4 << 2)),
+		.tag_mode = +1,	/* EXPLICIT tag at current level */
+		.type = &asn_DEF_ANY,
+		.type_selector = 0,
+		{
+#if !defined(ASN_DISABLE_OER_SUPPORT)
+			.oer_constraints = 0,
+#endif  /* !defined(ASN_DISABLE_OER_SUPPORT) */
+#if !defined(ASN_DISABLE_UPER_SUPPORT) || !defined(ASN_DISABLE_APER_SUPPORT)
+			.per_constraints = 0,
+#endif  /* !defined(ASN_DISABLE_UPER_SUPPORT) || !defined(ASN_DISABLE_APER_SUPPORT) */
+#if !defined(ASN_DISABLE_JER_SUPPORT)
+			.jer_constraints = 0,
+#endif  /* !defined(ASN_DISABLE_JER_SUPPORT) */
+			.general_constraints = 0
+		},
+		0, 0, /* No default value */
+		.name = "b"
+		},
+};
+static const ber_tlv_tag_t asn_DEF_StrMsg_tags_21[] = {
+	(ASN_TAG_CLASS_UNIVERSAL | (16 << 2))
+};
+static const asn_TYPE_tag2member_t asn_MAP_StrMsg_tag2el_21[] = {
+    { (ASN_TAG_CLASS_CONTEXT | (0 << 2)), 0, 0, 0 }, /* os */
+    { (ASN_TAG_CLASS_CONTEXT | (1 << 2)), 1, 0, 0 }, /* bs */
+    { (ASN_TAG_CLASS_CONTEXT | (2 << 2)), 2, 0, 0 }, /* nbs */
+    { (ASN_TAG_CLASS_CONTEXT | (3 << 2)), 3, 0, 0 }, /* a */
+    { (ASN_TAG_CLASS_CONTEXT | (4 << 2)), 4, 0, 0 } /* b */
+};
+static asn_SEQUENCE_specifics_t asn_SPC_StrMsg_specs_21 = {
+	sizeof(struct StrMsg),
+	ASN_CTX_OFFSET_EXTERNAL,
+	.tag2el = asn_MAP_StrMsg_tag2el_21,
+	.tag2el_count = 5,	/* Count of tags in the map */
+	0, 0, 0,	/* Optional elements (not needed) */
+	-1,	/* First extension addition */
+	0	/* Extension addition group body */
+};
+asn_TYPE_descriptor_t asn_DEF_StrMsg = {
+	"StrMsg",
+	"StrMsg",
+	&asn_OP_SEQUENCE,
+	asn_DEF_StrMsg_tags_21,
+	sizeof(asn_DEF_StrMsg_tags_21)
+		/sizeof(asn_DEF_StrMsg_tags_21[0]), /* 1 */
+	asn_DEF_StrMsg_tags_21,	/* Same as above */
+	sizeof(asn_DEF_StrMsg_tags_21)
+		/sizeof(asn_DEF_StrMsg_tags_21[0]), /* 1 */
+	{
+#if !defined(ASN_DISABLE_OER_SUPPORT)
+		0,
+#endif  /* !defined(ASN_DISABLE_OER_SUPPORT) */
+#if !defined(ASN_DISABLE_UPER_SUPPORT) || !defined(ASN_DISABLE_APER_SUPPORT)
+		0,
+#endif  /* !defined(ASN_DISABLE_UPER_SUPPORT) || !defined(ASN_DISABLE_APER_SUPPORT) */
+#if !defined(ASN_DISABLE_JER_SUPPORT)
+		0,
+#endif  /* !defined(ASN_DISABLE_JER_SUPPORT) */
+		SEQUENCE_constraint
+	},
+	asn_MBR_StrMsg_21,
+	5,	/* Elements count */
+	&asn_SPC_StrMsg_specs_21	/* Additional specs */
+};
+
+
 /*** <<< INCLUDES [EXTERNAL] >>> ***/
 
 #include <OBJECT_IDENTIFIER.h>
@@ -723,19 +971,19 @@ extern asn_TYPE_descriptor_t asn_DEF_EXTERNAL;
 
 #ifndef ASN1C_NO_UNSUFFIXED_PDU_ALIAS
 #if defined(__ELF__) && (defined(__GNUC__) || defined(__clang__))
-extern asn_TYPE_descriptor_t asn_DEF_encoding __attribute__((weak, alias("asn_DEF_encoding_32")));
+extern asn_TYPE_descriptor_t asn_DEF_encoding __attribute__((weak, alias("asn_DEF_encoding_42")));
 #else
-static asn_TYPE_descriptor_t asn_DEF_encoding_32;
+static asn_TYPE_descriptor_t asn_DEF_encoding_42;
 static asn_TYPE_descriptor_t asn_DEF_encoding;
-__attribute__((constructor)) static void asn_DEF_encoding_32_alias_init(void) {
-	asn_DEF_encoding = asn_DEF_encoding_32;
+__attribute__((constructor)) static void asn_DEF_encoding_42_alias_init(void) {
+	asn_DEF_encoding = asn_DEF_encoding_42;
 }
 #endif
 #endif /* ASN1C_NO_UNSUFFIXED_PDU_ALIAS */
 
 /*** <<< STAT-DEFS [EXTERNAL] >>> ***/
 
-static asn_TYPE_member_t asn_MBR_EXTERNAL__encoding_32[] = {
+static asn_TYPE_member_t asn_MBR_EXTERNAL__encoding_42[] = {
 	{ ATF_NOFLAGS, 0, offsetof(struct encoding, choice.single_ASN1_type),
 		.tag = (ASN_TAG_CLASS_CONTEXT | (0 << 2)),
 		.tag_mode = +1,	/* EXPLICIT tag at current level */
@@ -797,23 +1045,23 @@ static asn_TYPE_member_t asn_MBR_EXTERNAL__encoding_32[] = {
 		.name = "arbitrary"
 		},
 };
-static const asn_TYPE_tag2member_t asn_MAP_encoding_tag2el_32[] = {
+static const asn_TYPE_tag2member_t asn_MAP_encoding_tag2el_42[] = {
     { (ASN_TAG_CLASS_CONTEXT | (0 << 2)), 0, 0, 0 }, /* single-ASN1-type */
     { (ASN_TAG_CLASS_CONTEXT | (1 << 2)), 1, 0, 0 }, /* octet-aligned */
     { (ASN_TAG_CLASS_CONTEXT | (2 << 2)), 2, 0, 0 } /* arbitrary */
 };
-static asn_CHOICE_specifics_t asn_SPC_encoding_specs_32 = {
+static asn_CHOICE_specifics_t asn_SPC_encoding_specs_42 = {
 	sizeof(struct encoding),
 	ASN_CTX_OFFSET_EXTERNAL,
 	offsetof(struct encoding, present),
 	sizeof(((struct encoding *)0)->present),
-	.tag2el = asn_MAP_encoding_tag2el_32,
+	.tag2el = asn_MAP_encoding_tag2el_42,
 	.tag2el_count = 3,	/* Count of tags in the map */
 	0, 0,
 	.first_extension = -1	/* Extensions start */
 };
 static /* Use -fall-defs-global to expose */
-asn_TYPE_descriptor_t asn_DEF_encoding_32 = {
+asn_TYPE_descriptor_t asn_DEF_encoding_42 = {
 	"encoding",
 	"encoding",
 	&asn_OP_CHOICE,
@@ -833,12 +1081,12 @@ asn_TYPE_descriptor_t asn_DEF_encoding_32 = {
 #endif  /* !defined(ASN_DISABLE_JER_SUPPORT) */
 		CHOICE_constraint
 	},
-	asn_MBR_EXTERNAL__encoding_32,
+	asn_MBR_EXTERNAL__encoding_42,
 	3,	/* Elements count */
-	&asn_SPC_encoding_specs_32	/* Additional specs */
+	&asn_SPC_encoding_specs_42	/* Additional specs */
 };
 
-static asn_TYPE_member_t asn_MBR_EXTERNAL_28[] = {
+static asn_TYPE_member_t asn_MBR_EXTERNAL_38[] = {
 	{ ATF_POINTER, 3, offsetof(struct EXTERNAL, direct_reference),
 		.tag = (ASN_TAG_CLASS_UNIVERSAL | (6 << 2)),
 		.tag_mode = 0,
@@ -902,7 +1150,7 @@ static asn_TYPE_member_t asn_MBR_EXTERNAL_28[] = {
 	{ ATF_NOFLAGS, 0, offsetof(struct EXTERNAL, encoding),
 		.tag = -1 /* Ambiguous tag (CHOICE?) */,
 		.tag_mode = 0,
-		.type = &asn_DEF_encoding_32,
+		.type = &asn_DEF_encoding_42,
 		.type_selector = 0,
 		{
 #if !defined(ASN_DISABLE_OER_SUPPORT)
@@ -920,11 +1168,11 @@ static asn_TYPE_member_t asn_MBR_EXTERNAL_28[] = {
 		.name = "encoding"
 		},
 };
-static const ber_tlv_tag_t asn_DEF_EXTERNAL_tags_28[] = {
+static const ber_tlv_tag_t asn_DEF_EXTERNAL_tags_38[] = {
 	(ASN_TAG_CLASS_UNIVERSAL | (8 << 2)),
 	(ASN_TAG_CLASS_UNIVERSAL | (16 << 2))
 };
-static const asn_TYPE_tag2member_t asn_MAP_EXTERNAL_tag2el_28[] = {
+static const asn_TYPE_tag2member_t asn_MAP_EXTERNAL_tag2el_38[] = {
     { (ASN_TAG_CLASS_UNIVERSAL | (2 << 2)), 1, 0, 0 }, /* indirect-reference */
     { (ASN_TAG_CLASS_UNIVERSAL | (6 << 2)), 0, 0, 0 }, /* direct-reference */
     { (ASN_TAG_CLASS_UNIVERSAL | (7 << 2)), 2, 0, 0 }, /* data-value-descriptor */
@@ -932,10 +1180,10 @@ static const asn_TYPE_tag2member_t asn_MAP_EXTERNAL_tag2el_28[] = {
     { (ASN_TAG_CLASS_CONTEXT | (1 << 2)), 3, 0, 0 }, /* octet-aligned */
     { (ASN_TAG_CLASS_CONTEXT | (2 << 2)), 3, 0, 0 } /* arbitrary */
 };
-static asn_SEQUENCE_specifics_t asn_SPC_EXTERNAL_specs_28 = {
+static asn_SEQUENCE_specifics_t asn_SPC_EXTERNAL_specs_38 = {
 	sizeof(struct EXTERNAL),
 	ASN_CTX_OFFSET_EXTERNAL,
-	.tag2el = asn_MAP_EXTERNAL_tag2el_28,
+	.tag2el = asn_MAP_EXTERNAL_tag2el_38,
 	.tag2el_count = 6,	/* Count of tags in the map */
 	0, 0, 0,	/* Optional elements (not needed) */
 	-1,	/* First extension addition */
@@ -945,12 +1193,12 @@ asn_TYPE_descriptor_t asn_DEF_EXTERNAL = {
 	"EXTERNAL",
 	"EXTERNAL",
 	&asn_OP_SEQUENCE,
-	asn_DEF_EXTERNAL_tags_28,
-	sizeof(asn_DEF_EXTERNAL_tags_28)
-		/sizeof(asn_DEF_EXTERNAL_tags_28[0]) - 1, /* 1 */
-	asn_DEF_EXTERNAL_tags_28,	/* Same as above */
-	sizeof(asn_DEF_EXTERNAL_tags_28)
-		/sizeof(asn_DEF_EXTERNAL_tags_28[0]), /* 2 */
+	asn_DEF_EXTERNAL_tags_38,
+	sizeof(asn_DEF_EXTERNAL_tags_38)
+		/sizeof(asn_DEF_EXTERNAL_tags_38[0]) - 1, /* 1 */
+	asn_DEF_EXTERNAL_tags_38,	/* Same as above */
+	sizeof(asn_DEF_EXTERNAL_tags_38)
+		/sizeof(asn_DEF_EXTERNAL_tags_38[0]), /* 2 */
 	{
 #if !defined(ASN_DISABLE_OER_SUPPORT)
 		0,
@@ -963,8 +1211,8 @@ asn_TYPE_descriptor_t asn_DEF_EXTERNAL = {
 #endif  /* !defined(ASN_DISABLE_JER_SUPPORT) */
 		SEQUENCE_constraint
 	},
-	asn_MBR_EXTERNAL_28,
+	asn_MBR_EXTERNAL_38,
 	4,	/* Elements count */
-	&asn_SPC_EXTERNAL_specs_28	/* Additional specs */
+	&asn_SPC_EXTERNAL_specs_38	/* Additional specs */
 };
 

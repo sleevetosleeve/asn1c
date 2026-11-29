@@ -14,7 +14,7 @@ static const ber_tlv_tag_t asn_DEF_UniversalString_tags[] = {
 };
 asn_OCTET_STRING_specifics_t asn_SPC_UniversalString_specs = {
     sizeof(UniversalString_t),
-    offsetof(UniversalString_t, _asn_ctx),
+    OCTET_STRING_CTX_OFFSET,
     ASN_OSUBV_U32  /* 32-bits character */
 };
 #if !defined(ASN_DISABLE_UPER_SUPPORT) || !defined(ASN_DISABLE_APER_SUPPORT)

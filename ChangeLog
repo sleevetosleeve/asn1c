@@ -1,4 +1,13 @@
 Changes since v1.5.3:
+	* Extend -fno-ctx-members to the fixed string types (issue #15): under the
+	  new ASN1C_NO_CTX_MEMBERS macro (written into asn_config.h by the flag),
+	  OCTET_STRING_t, BIT_STRING_t and ANY_t also drop their embedded _asn_ctx
+	  member and use the external arena; a prebuilt skeletons library must be
+	  built with -DASN1C_NO_CTX_MEMBERS (build-wide mode, ABI-unsafe to mix).
+	  ANY_t becomes layout-identical to OCTET_STRING_t in this mode (size_t
+	  size) and the ANY codec adapters decode directly into the heap value
+	  instead of a stack view. Arena frames track whether ctx.ptr is an
+	  octet-string _stack chain so reset frees the whole chain.
 	* Make external-arena heap frames stable (issue #15): the overflow is now
 	  an array of pointers to individually CALLOC'd frames instead of a
 	  realloc'd frame array. Decoders hold asn_struct_ctx_t* across nested

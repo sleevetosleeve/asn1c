@@ -332,20 +332,20 @@ test_jer_bmp_and_universal_string_escaping(void) {
     static uint8_t universal_surrogate[] = {0, 0, 0xd8, 0};
     static uint8_t universal_too_large[] = {0, 0x11, 0, 0};
     static uint8_t universal_partial[] = {0};
-    BMPString_t bmp = {bmp_data, sizeof(bmp_data), {0}};
-    UniversalString_t universal = {universal_data, sizeof(universal_data), {0}};
+    BMPString_t bmp = {bmp_data, sizeof(bmp_data)};
+    UniversalString_t universal = {universal_data, sizeof(universal_data)};
     BMPString_t empty_bmp = {0};
     UniversalString_t empty_universal = {0};
-    BMPString_t invalid_bmp = {bmp_surrogate, sizeof(bmp_surrogate), {0}};
-    BMPString_t odd_bmp = {bmp_odd, sizeof(bmp_odd), {0}};
+    BMPString_t invalid_bmp = {bmp_surrogate, sizeof(bmp_surrogate)};
+    BMPString_t odd_bmp = {bmp_odd, sizeof(bmp_odd)};
     UniversalString_t invalid_universal = {
-        universal_surrogate, sizeof(universal_surrogate), {0}
+        universal_surrogate, sizeof(universal_surrogate)
     };
     UniversalString_t large_universal = {
-        universal_too_large, sizeof(universal_too_large), {0}
+        universal_too_large, sizeof(universal_too_large)
     };
     UniversalString_t partial_universal = {
-        universal_partial, sizeof(universal_partial), {0}
+        universal_partial, sizeof(universal_partial)
     };
     jer_capture_t capture = {{0}, 0};
     asn_enc_rval_t encoded;
@@ -414,7 +414,7 @@ test_jer_bit_string_edges(void) {
     const asn_jer_constraints_t fixed_zero = {0, 0, 0};
     const asn_jer_constraints_t fixed_nine = {9, 0, 0};
     unsigned char nine_bits[] = {0xab, 0x80};
-    BIT_STRING_t fixed_value = {nine_bits, sizeof(nine_bits), 7, {0}};
+    BIT_STRING_t fixed_value = {nine_bits, sizeof(nine_bits), 7};
     BIT_STRING_t old_value = {0};
     jer_capture_t capture = {{0}, 0};
     void *decoded = 0;
@@ -507,7 +507,7 @@ test_jer_bit_string_edges(void) {
                                      &capture).encoded < 0);
         {
             unsigned char invalid_pad_data[] = {0xab};
-            BIT_STRING_t invalid_pad = {invalid_pad_data, 1, 3, {0}};
+            BIT_STRING_t invalid_pad = {invalid_pad_data, 1, 3};
             BIT_STRING_t missing_data = {0};
             missing_data.size = 1;
             assert(BIT_STRING_encode_jer(&asn_DEF_BIT_STRING, &variable,
@@ -525,7 +525,7 @@ test_jer_bit_string_edges(void) {
         assert(encoded.encoded == 6 && strcmp(capture.data, "\"AB80\"") == 0);
         {
             unsigned char extra_data[] = {0xab, 0x80, 0};
-            BIT_STRING_t extra = {extra_data, sizeof(extra_data), 7, {0}};
+            BIT_STRING_t extra = {extra_data, sizeof(extra_data), 7};
             assert(BIT_STRING_encode_jer(&asn_DEF_BIT_STRING, &fixed_nine,
                                          &extra, 0, JER_F_MINIFIED,
                                          capture_jer_bytes, &capture).encoded < 0);
@@ -561,20 +561,20 @@ test_jer_fixed_named_bits(void) {
         int named;               /* Whether the descriptor has a NamedBitList. */
         const char *expected;    /* Expected JSON token, or NULL on rejection. */
     } cases[] = {
-        {{one_bit, 1, 7, {0}}, 8, 1, "\"80\""},
-        {{one_bit, 1, 7, {0}}, 16, 1, "\"8000\""},
-        {{one_bit, 1, 7, {0}}, 9, 1, "\"8000\""},
-        {{one_bit, 1, 7, {0}}, 136, 1, "\"8000000000000000000000000000000000\""},
-        {{full_byte, 1, 0, {0}}, 8, 0, "\"AB\""},
+        {{one_bit, 1, 7}, 8, 1, "\"80\""},
+        {{one_bit, 1, 7}, 16, 1, "\"8000\""},
+        {{one_bit, 1, 7}, 9, 1, "\"8000\""},
+        {{one_bit, 1, 7}, 136, 1, "\"8000000000000000000000000000000000\""},
+        {{full_byte, 1, 0}, 8, 0, "\"AB\""},
         {{0}, 8, 1, "\"00\""},
-        {{zero, 1, 0, {0}}, 0, 1, "\"\""},
-        {{long_nine, 3, 7, {0}}, 9, 1, "\"AB80\""},
-        {{long_nine, 2, 0, {0}}, 9, 1, "\"AB80\""},
-        {{past_nine, 2, 0, {0}}, 9, 1, NULL},
-        {{past_nine, 2, 7, {0}}, 9, 1, NULL},
-        {{one_bit, 1, 7, {0}}, 8, 0, NULL},
+        {{zero, 1, 0}, 0, 1, "\"\""},
+        {{long_nine, 3, 7}, 9, 1, "\"AB80\""},
+        {{long_nine, 2, 0}, 9, 1, "\"AB80\""},
+        {{past_nine, 2, 0}, 9, 1, NULL},
+        {{past_nine, 2, 7}, 9, 1, NULL},
+        {{one_bit, 1, 7}, 8, 0, NULL},
         {{0}, 8, 0, NULL},
-        {{long_nine, 2, 0, {0}}, 9, 0, NULL},
+        {{long_nine, 2, 0}, 9, 0, NULL},
     };
     specifics.has_named_bits = 1;
     named.specifics = &specifics;

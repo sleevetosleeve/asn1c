@@ -28,6 +28,13 @@ printf '\060\015\200\001' > "$test_directory/trunc.ber"
 # 30 05 a0 03 80 01 63
 printf '\060\005\240\003\200\001\143' > "$test_directory/wrap.ber"
 
+# StrMsg { os OCTET STRING(4B), bs BIT STRING, nbs NamedBits, a ANY(NULL),
+# b ANY("UT") } = 27 bytes; in -fno-ctx-members mode the fixed string types
+# use the arena too, and the two ANY members lock the sequential-ANY
+# (reused stack view) regression.
+printf '\060\031\200\004\336\255\276\357\201\003\001\360\200\202\002\005\340\243\002\005\000\244\004\004\002\125\124' \
+    > "$test_directory/strmsg.ber"
+
 for mode in def ext; do
     gen="$test_directory/generated-$mode"
     mkdir "$gen"
@@ -88,6 +95,12 @@ for conv in "$conv_def" "$conv_ext"; do
     # Aliasing regression through the converter: chunked Wrap decode.
     run_cmp "$conv" "$test_directory/wrap.ber" \
         -p Wrap -b 1 -iber -oder "$test_directory/wrap.ber"
+
+    # StrMsg round-trip (string types + ANYs through the converter).
+    "$conv" -p StrMsg -iber -oxer "$test_directory/strmsg.ber" \
+        > "$test_directory/$tag.strmsg.xer"
+    run_cmp "$conv" "$test_directory/strmsg.ber" \
+        -p StrMsg -b 1 -ixer -oder "$test_directory/$tag.strmsg.xer"
 
     # Truncated input must fail cleanly (not hang or crash).
     if "$conv" -p NetMsg -b 1 -iber -oder "$test_directory/trunc.ber" \

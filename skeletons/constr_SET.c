@@ -337,13 +337,13 @@ _SET_primitive_inline_size(const asn_TYPE_descriptor_t *td, size_t *size) {
 		const asn_OCTET_STRING_specifics_t *specifics =
 			(const asn_OCTET_STRING_specifics_t *)td->specifics;
         size_t minimum = sizeof(OCTET_STRING_t);
-        size_t context_offset = offsetof(OCTET_STRING_t, _asn_ctx);
+        size_t context_offset = OCTET_STRING_CTX_OFFSET;
         if(specifics && specifics->subvariant == ASN_OSUBV_ANY) {
             minimum = sizeof(ANY_t);
-            context_offset = offsetof(ANY_t, _asn_ctx);
+            context_offset = ANY_CTX_OFFSET;
         } else if(specifics && specifics->subvariant == ASN_OSUBV_BIT) {
             minimum = sizeof(BIT_STRING_t);
-            context_offset = offsetof(BIT_STRING_t, _asn_ctx);
+            context_offset = BIT_STRING_CTX_OFFSET;
         }
         if(specifics && specifics->ctx_offset != context_offset) return -1;
 		*size = specifics ? specifics->struct_size : sizeof(OCTET_STRING_t);

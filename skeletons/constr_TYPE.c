@@ -19,8 +19,8 @@ int get_asn1c_environment_version(void) { return ASN1C_ENVIRONMENT_VERSION; }
  * decode operation; frames are keyed by the structure instance address so
  * that RC_WMORE resumes find the same frame again.
  */
-asn_struct_ctx_t *asn_ext_ctx_get(asn_struct_external_ctx_t *ext, void *st,
-                                  const void *type_key) {
+static asn_struct_ctx_t *asn_ext_ctx_get2(asn_struct_external_ctx_t *ext, void *st,
+                                  const void *type_key, int ptr_is_stack) {
 	size_t i;
 	if(!ext || !st) return 0;
 	for(i = 0; i < ext->frames_used && i < ASN_EXT_CTX_INLINE_FRAMES; i++)
@@ -36,6 +36,7 @@ asn_struct_ctx_t *asn_ext_ctx_get(asn_struct_external_ctx_t *ext, void *st,
 		asn_struct_ctx_frame_t *f = &ext->inline_frames[ext->frames_used++];
 		f->st = st;
 		f->type_key = type_key;
+		f->ptr_is_stack = (unsigned char)ptr_is_stack;
 		memset(&f->ctx, 0, sizeof(f->ctx));
 		return &f->ctx;
 	}
@@ -59,22 +60,39 @@ asn_struct_ctx_t *asn_ext_ctx_get(asn_struct_external_ctx_t *ext, void *st,
 		if(!f) return 0;
 		f->st = st;
 		f->type_key = type_key;
+		f->ptr_is_stack = (unsigned char)ptr_is_stack;
 		ext->heap_frames[ext->frames_used - ASN_EXT_CTX_INLINE_FRAMES] = f;
 		ext->frames_used++;
 		return &f->ctx;
 	}
 }
 
+asn_struct_ctx_t *asn_ext_ctx_get(asn_struct_external_ctx_t *ext, void *st,
+                                  const void *type_key) {
+	return asn_ext_ctx_get2(ext, st, type_key, 0);
+}
+
+static void
+asn__free_frame_ptr(asn_struct_ctx_frame_t *f) {
+#if !defined(ASN_DISABLE_BER_SUPPORT)
+	if(f->ptr_is_stack) {
+		asn__free_decode_stack(f->ctx.ptr);
+		return;
+	}
+#endif
+	FREEMEM(f->ctx.ptr);
+}
+
 void asn_struct_external_ctx_reset(asn_struct_external_ctx_t *ext) {
 	size_t i;
 	if(!ext) return;
 	for(i = 0; i < ext->frames_used && i < ASN_EXT_CTX_INLINE_FRAMES; i++)
-		FREEMEM(ext->inline_frames[i].ctx.ptr);
+		asn__free_frame_ptr(&ext->inline_frames[i]);
 	if(ext->frames_used > ASN_EXT_CTX_INLINE_FRAMES)
 		for(i = ASN_EXT_CTX_INLINE_FRAMES; i < ext->frames_used; i++) {
 			asn_struct_ctx_frame_t *f =
 				ext->heap_frames[i - ASN_EXT_CTX_INLINE_FRAMES];
-			FREEMEM(f->ctx.ptr);
+			asn__free_frame_ptr(f);
 			FREEMEM(f);
 		}
 	FREEMEM(ext->heap_frames);
@@ -98,6 +116,20 @@ asn_struct_ctx_t *asn_get_struct_ctx(const asn_codec_ctx_t *opt_codec_ctx,
 			return asn_ext_ctx_get(
 				(asn_struct_external_ctx_t *)opt_codec_ctx->ext_struct_ctx,
 				st, type_key);
+		return 0;
+	}
+	if(!st) return 0;
+	return (asn_struct_ctx_t *)((char *)st + ctx_offset);
+}
+
+asn_struct_ctx_t *asn_get_struct_ctx_stack(const asn_codec_ctx_t *opt_codec_ctx,
+                                     void *st, unsigned ctx_offset,
+                                     const void *type_key) {
+	if(ctx_offset == ASN_CTX_OFFSET_EXTERNAL) {
+		if(opt_codec_ctx && opt_codec_ctx->ext_struct_ctx)
+			return asn_ext_ctx_get2(
+				(asn_struct_external_ctx_t *)opt_codec_ctx->ext_struct_ctx,
+				st, type_key, 1);
 		return 0;
 	}
 	if(!st) return 0;

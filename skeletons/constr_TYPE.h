@@ -57,6 +57,9 @@ typedef struct asn_struct_ctx_frame_s {
 				   inline members that share the same base address
 				   (e.g. a single-member SEQUENCE wrapper), which a
 				   purely address-keyed arena could not tell apart */
+	unsigned char ptr_is_stack;	/* ctx.ptr is a struct _stack chain
+					   (octet-string BER/CER decoder), not a
+					   single block */
 	asn_struct_ctx_t ctx;	/* Its parsing context */
 } asn_struct_ctx_frame_t;
 
@@ -101,6 +104,18 @@ struct asn_codec_ctx_s;	/* Forward declaration */
 asn_struct_ctx_t *asn_get_struct_ctx(const struct asn_codec_ctx_s *opt_codec_ctx,
                                      void *st, unsigned ctx_offset,
                                      const void *type_key);
+/*
+ * Same, but marks the arena frame's ctx.ptr as a struct _stack chain (used by
+ * the octet-string BER/CER decoders), so asn_struct_external_ctx_reset() frees
+ * the whole chain, not just its head.
+ */
+asn_struct_ctx_t *asn_get_struct_ctx_stack(const struct asn_codec_ctx_s *opt_codec_ctx,
+                                     void *st, unsigned ctx_offset,
+                                     const void *type_key);
+#if !defined(ASN_DISABLE_BER_SUPPORT)
+/* Free a struct _stack chain (defined in OCTET_STRING.h). */
+void asn__free_decode_stack(void *stck);
+#endif
 
 /* True when ctx_offset is a usable embedded offset or the external sentinel. */
 static inline int asn_ctx_offset_valid(unsigned struct_size, unsigned ctx_offset) {

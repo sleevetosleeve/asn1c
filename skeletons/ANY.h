@@ -11,13 +11,27 @@
 extern "C" {
 #endif
 
-/* An opaque ANY payload with its owned contents and incremental decode state. */
+/*
+ * An opaque ANY payload with its owned contents and incremental decode state.
+ *
+ * With ASN1C_NO_CTX_MEMBERS (-fno-ctx-members), ANY_t is layout-identical to
+ * OCTET_STRING_t (no embedded _asn_ctx), so the ANY codec adapters decode
+ * directly into the heap ANY_t and the external arena is keyed by the real,
+ * stable value address (never by a stack view). Note: ANY_t.size is size_t
+ * in this mode (int otherwise) — the mode is ABI-breaking by design.
+ */
+#ifdef ASN1C_NO_CTX_MEMBERS
+typedef OCTET_STRING_t ANY_t;
+#define ANY_CTX_OFFSET	OCTET_STRING_CTX_OFFSET
+#else
 typedef struct ANY {
 	uint8_t *buf;	/* Encoded contents octets (BER or PER payload) */
 	int size;	/* Size of the above buffer */
 
 	asn_struct_ctx_t _asn_ctx;	/* state variable: parsing across buffer boundaries */
 } ANY_t;
+#define ANY_CTX_OFFSET	offsetof(ANY_t, _asn_ctx)
+#endif
 
 extern asn_TYPE_descriptor_t asn_DEF_ANY;
 extern asn_TYPE_operation_t asn_OP_ANY;

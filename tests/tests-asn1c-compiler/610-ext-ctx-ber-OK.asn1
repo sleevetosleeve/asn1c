@@ -21,4 +21,18 @@ NetMsg ::= SEQUENCE {
 -- sits at offset 0, so the child structure shares the parent's base address.
 Wrap ::= SEQUENCE { only SEQUENCE { v INTEGER } }
 
+-- Fixed string types under -fno-ctx-members: OCTET STRING / BIT STRING /
+-- NamedBitList / ANY members must also decode via the external arena.
+-- The two ANY members (a, b) lock the sequential-ANY regression: decoding
+-- through a reused stack view used to collide in the arena (issue #15/#26).
+NamedBits ::= BIT STRING { zero(0), one(1), two(2) }
+
+StrMsg ::= SEQUENCE {
+    os   OCTET STRING,
+    bs   BIT STRING,
+    nbs  NamedBits,
+    a    ANY,
+    b    ANY
+}
+
 END

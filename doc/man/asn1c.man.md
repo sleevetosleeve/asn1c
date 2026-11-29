@@ -189,8 +189,16 @@ cargo check --offline --manifest-path generated/Cargo.toml
 
 -fno-ctx-members
 :   Do not embed the `asn_struct_ctx_t _asn_ctx` member into generated
-    structures; emit the `ASN_CTX_OFFSET_EXTERNAL` sentinel in the type
-    specifics instead. Decode such code through the `*_decode_ctx()`
+    structures **or into the fixed string types** (`OCTET_STRING_t`,
+    `BIT_STRING_t`, `ANY_t`); emit the `ASN_CTX_OFFSET_EXTERNAL` sentinel in
+    the type specifics instead. The flag also writes
+    `#define ASN1C_NO_CTX_MEMBERS 1` into the generated `asn_config.h`, so the
+    skeletons compiled inside the project drop the member too; when linking a
+    prebuilt skeletons library, build it with `-DASN1C_NO_CTX_MEMBERS`
+    (the flag is a build-wide mode — mixing layouts is ABI-unsafe).
+    Under the macro `ANY_t` is layout-identical to `OCTET_STRING_t` and its
+    `size` field becomes `size_t` (was `int`). Decode such code through the
+    `*_decode_ctx()`
     entry points (`ber_decode_ctx()`, `xer_decode_ctx()`, `jer_decode_ctx()`,
     `oer_decode_ctx()`, `uper_decode_ctx()`, `aper_decode_ctx()`,
     `cbor_decode_ctx()`, or the generic `asn_decode_ctx()` dispatcher),

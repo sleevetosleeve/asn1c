@@ -142,9 +142,13 @@ ANY_decode_aper(const asn_codec_ctx_t *opt_codec_ctx,
     specs = td->specifics ? (const asn_OCTET_STRING_specifics_t *)td->specifics
                           : &asn_SPC_ANY_specs;
     if(specs->struct_size < sizeof(ANY_t)
-       || specs->ctx_offset != offsetof(ANY_t, _asn_ctx)) RETURN(RC_FAIL);
+       || specs->ctx_offset != ANY_CTX_OFFSET) RETURN(RC_FAIL);
     st = (ANY_t *)*sptr;
+#ifdef ASN1C_NO_CTX_MEMBERS
+    if(st && (st->size > 0 && !st->buf)) RETURN(RC_FAIL);
+#else
     if(st && (st->size < 0 || (st->size > 0 && !st->buf))) RETURN(RC_FAIL);
+#endif
     if(!st) {
         st = (ANY_t *)(*sptr = CALLOC(1, specs->struct_size));
         if(!st) RETURN(RC_FAIL);
