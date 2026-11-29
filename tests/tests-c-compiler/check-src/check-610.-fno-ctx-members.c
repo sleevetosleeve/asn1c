@@ -19,6 +19,7 @@
 
 #include <NetMsg.h>
 #include <Wrap.h>
+#include <StrMsg.h>
 #include <asn_application.h>
 #include <der_encoder.h>
 #include <ber_decoder.h>
@@ -39,6 +40,10 @@ fn_ber(asn_struct_external_ctx_t *ext, void **msg, const uint8_t *buf, size_t n)
 static asn_dec_rval_t
 fn_ber_wrap(asn_struct_external_ctx_t *ext, void **msg, const uint8_t *buf, size_t n) {
 	return ber_decode_ctx(0, &asn_DEF_Wrap, msg, ext, buf, n);
+}
+static asn_dec_rval_t
+fn_ber_strmsg(asn_struct_external_ctx_t *ext, void **msg, const uint8_t *buf, size_t n) {
+	return ber_decode_ctx(0, &asn_DEF_StrMsg, msg, ext, buf, n);
 }
 static asn_dec_rval_t
 fn_xer(asn_struct_external_ctx_t *ext, void **msg, const uint8_t *buf, size_t n) {
@@ -325,6 +330,52 @@ main(int ac, char **av) {
 			rc == 0 ? "PASS" : "FAIL", rc);
 		if(rc) return 1;
 		if(w) ASN_STRUCT_FREE_CTX(asn_DEF_Wrap, w, &ext);
+	}
+
+	/* Fixed string types: OCTET STRING / BIT STRING / NamedBitList / two ANYs.
+	   Under -fno-ctx-members these structs have no embedded _asn_ctx either;
+	   decode must go through the arena. The two ANY members lock the
+	   sequential-ANY (reused stack view) regression. */
+	{
+		uint8_t sbuf[256];
+		StrMsg_t ssrc;
+		uint8_t os_bytes[] = {0xde, 0xad, 0xbe, 0xef};
+		uint8_t bs_bytes[] = {0xf0, 0x80};
+		uint8_t any_a[] = {0x05, 0x00};			/* NULL */
+		uint8_t any_b[] = {0x04, 0x02, 0x55, 0x54};	/* "UT" */
+		memset(&ssrc, 0, sizeof(ssrc));
+		ssrc.os.buf = os_bytes; ssrc.os.size = sizeof(os_bytes);
+		ssrc.bs.buf = bs_bytes; ssrc.bs.size = sizeof(bs_bytes); ssrc.bs.bits_unused = 1;
+		ssrc.nbs.buf = bs_bytes; ssrc.nbs.size = 1; ssrc.nbs.bits_unused = 5;
+		ssrc.a.buf = any_a; ssrc.a.size = sizeof(any_a);
+		ssrc.b.buf = any_b; ssrc.b.size = sizeof(any_b);
+		printf("sizeof: OCTET_STRING_t=%zu BIT_STRING_t=%zu ANY_t=%zu StrMsg_t=%zu\n",
+			sizeof(OCTET_STRING_t), sizeof(BIT_STRING_t), sizeof(ANY_t), sizeof(StrMsg_t));
+		assert(sizeof(OCTET_STRING_t) < 48);	/* no embedded 24-byte ctx (xer state stays) */
+		assert(sizeof(ANY_t) == sizeof(OCTET_STRING_t));
+		asn_enc_rval_t ser = der_encode_to_buffer(&asn_DEF_StrMsg, &ssrc, sbuf, sizeof(sbuf));
+		if(ser.encoded == (ssize_t)-1) { printf("STR ENCODE FAIL\n"); return 1; }
+		memset(&ext, 0, sizeof(ext));
+		StrMsg_t *sm = NULL;
+		asn_dec_rval_t dr = ber_decode_ctx(0, &asn_DEF_StrMsg, (void **)&sm,
+			&ext, sbuf, (size_t)ser.encoded);
+		rc = (dr.code == RC_OK && sm && sm->os.size == 4
+			&& sm->os.buf[0] == 0xde && sm->bs.size == 2 && sm->bs.bits_unused == 1
+			&& sm->nbs.size == 1 && sm->a.size == 2 && sm->b.size == 4
+			&& sm->b.buf[0] == 0x04) ? 0 : -1;
+		printf("strmsg ber_decode_ctx full: %s (code=%d rc=%d)\n",
+			rc == 0 ? "PASS" : "FAIL", dr.code, rc);
+		if(rc) return 1;
+		if(sm) ASN_STRUCT_FREE_CTX(asn_DEF_StrMsg, sm, &ext);
+		sm = NULL;
+		rc = decode_chunked(fn_ber_strmsg, &ext, sbuf, (size_t)ser.encoded, 1, 0,
+			(void **)&sm);
+		if(rc == 0) rc = (sm && sm->os.size == 4 && sm->b.size == 4
+			&& sm->b.buf[0] == 0x04) ? 0 : -1;
+		printf("strmsg chunked(1B) ber_decode_ctx: %s (rc=%d)\n",
+			rc == 0 ? "PASS" : "FAIL", rc);
+		if(rc) return 1;
+		if(sm) ASN_STRUCT_FREE_CTX(asn_DEF_StrMsg, sm, &ext);
 	}
 
 	printf("ALL PASS\n");

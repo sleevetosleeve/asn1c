@@ -982,10 +982,18 @@ OCTET_STRING__valid_ber_descriptor(
     if(!td || !specs) return 0;
     if(specs->subvariant < ASN_OSUBV_ANY || specs->subvariant > ASN_OSUBV_U32)
         return 0;
+#ifdef ASN1C_NO_CTX_MEMBERS
+    /* Sentinel: no embedded ctx to fit; the struct sizes already exclude it. */
+    context_offset = specs->subvariant == ASN_OSUBV_BIT
+        ? BIT_STRING_CTX_OFFSET : OCTET_STRING_CTX_OFFSET;
+    minimum_size = specs->subvariant == ASN_OSUBV_BIT
+        ? sizeof(BIT_STRING_t) : sizeof(OCTET_STRING_t);
+#else
     context_offset = specs->subvariant == ASN_OSUBV_BIT
         ? offsetof(BIT_STRING_t, _asn_ctx)
         : offsetof(OCTET_STRING_t, _asn_ctx);
     minimum_size = context_offset + sizeof(asn_struct_ctx_t);
+#endif
     if(specs->struct_size < minimum_size
     || (specs->ctx_offset != ASN_CTX_OFFSET_EXTERNAL && (specs->ctx_offset < context_offset
     || specs->ctx_offset > specs->struct_size - sizeof(asn_struct_ctx_t))))
@@ -1079,7 +1087,7 @@ OCTET_STRING_decode_ber(const asn_codec_ctx_t *opt_codec_ctx,
         state.st = (BIT_STRING_t *)(*sptr = CALLOC(1, specs->struct_size));
         if(!state.st) return octet_string_ber_result(&state, RC_FAIL);
     }
-    state.ctx = asn_get_struct_ctx(opt_codec_ctx, state.st, specs->ctx_offset, specs);
+    state.ctx = asn_get_struct_ctx_stack(opt_codec_ctx, state.st, specs->ctx_offset, specs);
     if(!state.ctx) return octet_string_ber_result(&state, RC_FAIL);
     return octet_string_ber_run(&state, opt_codec_ctx);
 }

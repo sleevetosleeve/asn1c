@@ -483,7 +483,10 @@ asn1c_lang_C_type_BIT_STRING(arg_t *arg) {
 			c_name(arg).part_name, expr->_type_unique_index);
 		INDENT(+1);
 		OUT("sizeof(BIT_STRING_t),\n");
-		OUT("offsetof(BIT_STRING_t, _asn_ctx),\n");
+		if(arg->flags & A1C_NO_CTX_MEMBERS)
+			OUT("ASN_CTX_OFFSET_EXTERNAL,\n");
+		else
+			OUT("offsetof(BIT_STRING_t, _asn_ctx),\n");
 		OUT("ASN_OSUBV_BIT,\n");
 		OUT("1\t/* Has NamedBitList: trailing 0 bits are insignificant */\n");
 		INDENT(-1);

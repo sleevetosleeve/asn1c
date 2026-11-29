@@ -437,9 +437,17 @@ For more details, see [PARTIAL_DECODING.md](PARTIAL_DECODING.md).
 By default, every generated constructed type embeds a mutable parser-state
 member (`asn_struct_ctx_t _asn_ctx;`), which adds 24 bytes per nesting level to
 each structure. For memory-constrained targets, `asn1c -fno-ctx-members`
-omits that member from the generated structures (the type specifics carry an
+omits that member from the generated structures **and from the fixed string
+types** (`OCTET_STRING_t`, `BIT_STRING_t`, `ANY_t`; the type specifics carry an
 `ASN_CTX_OFFSET_EXTERNAL` sentinel instead), shrinking e.g. a typical message
-struct from 104 to 32 bytes.
+struct from 104 to 32 bytes and `OCTET_STRING_t` from 64 to 40 bytes.
+
+The flag is a **build-wide mode**: it writes `#define ASN1C_NO_CTX_MEMBERS 1`
+into the generated `asn_config.h`, so the skeletons compiled inside the project
+drop the member too. When linking a *prebuilt* skeletons library, rebuild it
+with `-DASN1C_NO_CTX_MEMBERS` — mixing the two layouts is ABI-unsafe. Under
+the macro, `ANY_t` is layout-identical to `OCTET_STRING_t` and its `size`
+field becomes `size_t` (was `int`).
 
 Parsing state then lives in a caller-owned arena instead:
 

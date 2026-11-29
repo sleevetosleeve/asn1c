@@ -17,8 +17,16 @@ typedef struct BIT_STRING_s {
 
 	int bits_unused;/* Unused trailing bits in the last octet (0..7) */
 
+#ifndef ASN1C_NO_CTX_MEMBERS
 	asn_struct_ctx_t _asn_ctx;	/* Parsing across buffer boundaries */
+#endif
 } BIT_STRING_t;
+
+#ifdef ASN1C_NO_CTX_MEMBERS
+#define BIT_STRING_CTX_OFFSET	ASN_CTX_OFFSET_EXTERNAL
+#else
+#define BIT_STRING_CTX_OFFSET	offsetof(BIT_STRING_t, _asn_ctx)
+#endif
 
 extern asn_TYPE_descriptor_t asn_DEF_BIT_STRING;
 extern asn_TYPE_operation_t asn_OP_BIT_STRING;

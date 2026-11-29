@@ -5,6 +5,7 @@
 #ifndef	_OCTET_STRING_H_
 #define	_OCTET_STRING_H_
 
+#include <stddef.h>	/* for offsetof() */
 #include <asn_application.h>
 
 #ifdef __cplusplus
@@ -15,7 +16,9 @@ typedef struct OCTET_STRING {
 	uint8_t *buf;	/* Buffer with consecutive OCTET_STRING bits */
 	size_t size;	/* Size of the buffer */
 
+#ifndef ASN1C_NO_CTX_MEMBERS
 	asn_struct_ctx_t _asn_ctx;	/* Parsing across buffer boundaries */
+#endif
 
 	/* XER decoder state for stateful decoders (Base64, etc.) */
 	struct {
@@ -31,6 +34,19 @@ typedef struct OCTET_STRING {
 		int format_decided;
 	} _xer_decode_state;
 } OCTET_STRING_t;
+
+/*
+ * ctx_offset recorded in the fixed string-type specifics: normally the
+ * embedded member's offset, or the external sentinel when the project is
+ * built with ASN1C_NO_CTX_MEMBERS (asn1c -fno-ctx-members writes that define
+ * into asn_config.h; a skeletons library built with -DASN1C_NO_CTX_MEMBERS
+ * matches). Decode via the *_decode_ctx entry points with an external arena.
+ */
+#ifdef ASN1C_NO_CTX_MEMBERS
+#define OCTET_STRING_CTX_OFFSET	ASN_CTX_OFFSET_EXTERNAL
+#else
+#define OCTET_STRING_CTX_OFFSET	offsetof(OCTET_STRING_t, _asn_ctx)
+#endif
 
 extern asn_TYPE_descriptor_t asn_DEF_OCTET_STRING;
 extern asn_TYPE_operation_t asn_OP_OCTET_STRING;

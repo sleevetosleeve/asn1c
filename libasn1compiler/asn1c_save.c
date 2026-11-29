@@ -73,6 +73,16 @@ asn1c__save_asn_config(arg_t *arg, const char *destdir,
     if(arg->flags & A1C_STRICT_MODE)
         safe_fprintf(mkf, "#define ASN_STRICT_MODE 1\n");
 
+    /*
+     * Persist -fno-ctx-members: the fixed string types (OCTET_STRING_t,
+     * BIT_STRING_t, ANY_t) also drop their embedded _asn_ctx member when this
+     * is defined, so the skeletons compiled inside the generated project (and
+     * any library built with -DASN1C_NO_CTX_MEMBERS) match the generated
+     * layout. Decode via the *_decode_ctx entry points with an external arena.
+     */
+    if(arg->flags & A1C_NO_CTX_MEMBERS)
+        safe_fprintf(mkf, "#define ASN1C_NO_CTX_MEMBERS 1\n");
+
     /* Persist the compatibility policy for every generated runtime build. */
     if(arg->flags & A1C_TOLERANT_UTC_TIME)
         safe_fprintf(mkf, "#define ASN_ENABLE_TOLERANT_UTCTIME 1\n");

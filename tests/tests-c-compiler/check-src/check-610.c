@@ -14,6 +14,7 @@
 
 #include <NetMsg.h>
 #include <Wrap.h>
+#include <StrMsg.h>
 #include <asn_application.h>
 #include <der_encoder.h>
 #include <ber_decoder.h>
@@ -156,6 +157,35 @@ main(int ac, char **av) {
 			rc == 0 ? "PASS" : "FAIL", dr.code, rc);
 		if(rc) return 1;
 		if(w) ASN_STRUCT_FREE(asn_DEF_Wrap, w);
+	}
+
+	/* Fixed string types in default mode (embedded _asn_ctx retained). */
+	{
+		uint8_t sbuf[256];
+		StrMsg_t ssrc;
+		uint8_t os_bytes[] = {0xde, 0xad, 0xbe, 0xef};
+		uint8_t bs_bytes[] = {0xf0, 0x80};
+		uint8_t any_a[] = {0x05, 0x00};
+		uint8_t any_b[] = {0x04, 0x02, 0x55, 0x54};
+		memset(&ssrc, 0, sizeof(ssrc));
+		ssrc.os.buf = os_bytes; ssrc.os.size = sizeof(os_bytes);
+		ssrc.bs.buf = bs_bytes; ssrc.bs.size = sizeof(bs_bytes); ssrc.bs.bits_unused = 1;
+		ssrc.nbs.buf = bs_bytes; ssrc.nbs.size = 1; ssrc.nbs.bits_unused = 5;
+		ssrc.a.buf = any_a; ssrc.a.size = sizeof(any_a);
+		ssrc.b.buf = any_b; ssrc.b.size = sizeof(any_b);
+		printf("sizeof: OCTET_STRING_t=%zu BIT_STRING_t=%zu ANY_t=%zu StrMsg_t=%zu\n",
+			sizeof(OCTET_STRING_t), sizeof(BIT_STRING_t), sizeof(ANY_t), sizeof(StrMsg_t));
+		asn_enc_rval_t ser = der_encode_to_buffer(&asn_DEF_StrMsg, &ssrc, sbuf, sizeof(sbuf));
+		if(ser.encoded == (ssize_t)-1) { printf("STR ENCODE FAIL\n"); return 1; }
+		StrMsg_t *sm = NULL;
+		asn_dec_rval_t dr = ber_decode(0, &asn_DEF_StrMsg, (void **)&sm,
+			sbuf, (size_t)ser.encoded);
+		rc = (dr.code == RC_OK && sm && sm->os.size == 4 && sm->b.size == 4
+			&& sm->b.buf[0] == 0x04) ? 0 : -1;
+		printf("strmsg ber_decode full: %s (code=%d rc=%d)\n",
+			rc == 0 ? "PASS" : "FAIL", dr.code, rc);
+		if(rc) return 1;
+		if(sm) ASN_STRUCT_FREE(asn_DEF_StrMsg, sm);
 	}
 
 	printf("ALL PASS\n");

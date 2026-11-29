@@ -15,7 +15,7 @@ static const ber_tlv_tag_t asn_DEF_OCTET_STRING_tags[] = {
 };
 asn_OCTET_STRING_specifics_t asn_SPC_OCTET_STRING_specs = {
     sizeof(OCTET_STRING_t),
-    offsetof(OCTET_STRING_t, _asn_ctx),
+    OCTET_STRING_CTX_OFFSET,
     ASN_OSUBV_STR
 };
 asn_TYPE_operation_t asn_OP_OCTET_STRING = {
@@ -110,6 +110,20 @@ asn_TYPE_descriptor_t asn_DEF_OCTET_STRING = {
     &asn_SPC_OCTET_STRING_specs
 };
 
+#if !defined(ASN_DISABLE_BER_SUPPORT)
+void
+asn__free_decode_stack(void *stck_ptr) {
+    struct _stack *stck = (struct _stack *)stck_ptr;
+    if(!stck) return;
+    while(stck->tail) {
+        struct _stack_el *sel = stck->tail;
+        stck->tail = sel->prev;
+        FREEMEM(sel);
+    }
+    FREEMEM(stck);
+}
+#endif  /* !defined(ASN_DISABLE_BER_SUPPORT) */
+
 void
 OCTET_STRING_free(const asn_TYPE_descriptor_t *td, void *sptr,
                   enum asn_struct_free_method method) {
@@ -138,16 +152,8 @@ OCTET_STRING_free(const asn_TYPE_descriptor_t *td, void *sptr,
     /*
      * Remove decode-time stack.
      */
-    struct _stack *stck;
-    stck = ctx ? (struct _stack *)ctx->ptr : 0;
-    if(stck) {
-        while(stck->tail) {
-            struct _stack_el *sel = stck->tail;
-            stck->tail = sel->prev;
-            FREEMEM(sel);
-        }
-        FREEMEM(stck);
-    }
+    if(ctx && ctx->ptr)
+        asn__free_decode_stack(ctx->ptr);
 #endif  /* !defined(ASN_DISABLE_BER_SUPPORT) */
 
     switch(method) {

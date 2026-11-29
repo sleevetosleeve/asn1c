@@ -11,9 +11,19 @@
 #include <cbor_support.h>
 #endif
 
+/*
+ * ANY_t.size is int normally and size_t under ASN1C_NO_CTX_MEMBERS, where a
+ * negative check is meaningless (and would warn under -Wtype-limits).
+ */
+#ifdef ASN1C_NO_CTX_MEMBERS
+#define ANY_SIZE_NEGATIVE(sz) 0
+#else
+#define ANY_SIZE_NEGATIVE(sz) ((sz) < 0)
+#endif
+
 asn_OCTET_STRING_specifics_t asn_SPC_ANY_specs = {
     sizeof(ANY_t),
-    offsetof(ANY_t, _asn_ctx),
+    ANY_CTX_OFFSET,
     ASN_OSUBV_ANY
 };
 asn_TYPE_operation_t asn_OP_ANY = {
@@ -100,7 +110,7 @@ ANY_print(const asn_TYPE_descriptor_t *td, const void *sptr, int ilevel,
 
     if(!td || !cb) return -1;
     if(!value) return OCTET_STRING_print(td, NULL, ilevel, cb, app_key);
-    if(value->size < 0 || (value->size > 0 && !value->buf)) return -1;
+    if(ANY_SIZE_NEGATIVE(value->size) || (value->size > 0 && !value->buf)) return -1;
     if(value->size == 0) return 0;
 
     /* Only the temporary view uses the OCTET STRING layout; payload stays borrowed. */
@@ -156,8 +166,8 @@ ANY_compare(const asn_TYPE_descriptor_t *td, const void *aptr,
     if(!a) return b ? -1 : 0;
     if(!b) return 1;
 
-    a_invalid = a->size < 0 || (a->size > 0 && !a->buf);
-    b_invalid = b->size < 0 || (b->size > 0 && !b->buf);
+    a_invalid = ANY_SIZE_NEGATIVE(a->size) || (a->size > 0 && !a->buf);
+    b_invalid = ANY_SIZE_NEGATIVE(b->size) || (b->size > 0 && !b->buf);
     if(a_invalid || b_invalid) {
         if(a_invalid != b_invalid) return a_invalid ? 1 : -1;
         if(a->size < b->size) return -1;
@@ -208,7 +218,7 @@ ANY_copy(const asn_TYPE_descriptor_t *td, void **aptr, const void *bptr) {
         *aptr = NULL;
         return 0;
     }
-    if(source->size < 0 || (source->size > 0 && !source->buf)) return -1;
+    if(ANY_SIZE_NEGATIVE(source->size) || (source->size > 0 && !source->buf)) return -1;
     if(destination == source) return 0;
 
     size = (size_t)source->size;
@@ -244,11 +254,17 @@ ANY_copy(const asn_TYPE_descriptor_t *td, void **aptr, const void *bptr) {
  */
 int
 ANY_to_octet_view(const ANY_t *value, OCTET_STRING_t *view) {
-    if(!value || !view || value->size < 0 || (value->size && !value->buf))
-        return -1;
+    if(!value || !view) return -1;
+#ifndef ASN1C_NO_CTX_MEMBERS
+    if(value->size < 0 || (value->size && !value->buf)) return -1;
     memset(view, 0, sizeof(*view));
     view->buf = value->buf;
     view->size = (size_t)value->size;
+#else
+    /* ANY_t is layout-identical to OCTET_STRING_t in this mode. */
+    if(value->size && !value->buf) return -1;
+    *view = *value;
+#endif
     return 0;
 }
 
@@ -272,9 +288,13 @@ ANY_assign_decoded(const asn_TYPE_descriptor_t *td, void **target,
     specs = td->specifics ? (const asn_OCTET_STRING_specifics_t *)td->specifics
                           : &asn_SPC_ANY_specs;
     if(specs->struct_size < sizeof(ANY_t)
-    || specs->ctx_offset != offsetof(ANY_t, _asn_ctx)) return -1;
+    || specs->ctx_offset != ANY_CTX_OFFSET) return -1;
     value = (ANY_t *)*target;
+#ifdef ASN1C_NO_CTX_MEMBERS
+    if(value && (value->size && !value->buf)) return -1;
+#else
     if(value && (value->size < 0 || (value->size && !value->buf))) return -1;
+#endif
     buffer = (uint8_t *)MALLOC(size + 1);
     if(!buffer) return -1;
     if(size) memcpy(buffer, bytes, size);
@@ -286,7 +306,11 @@ ANY_assign_decoded(const asn_TYPE_descriptor_t *td, void **target,
     }
     FREEMEM(value->buf);
     value->buf = buffer;
+#ifdef ASN1C_NO_CTX_MEMBERS
+    value->size = size;	/* size_t in this mode */
+#else
     value->size = (int)size;
+#endif
     return 0;
 }
 #endif
@@ -409,6 +433,7 @@ ANY_encode_cbor(const asn_TYPE_descriptor_t *td, const void *sptr,
  * History: Avoids accessing OCTET STRING fields beyond ANY allocation.
  * Example: An existing ANY context is copied into the temporary view.
  */
+#ifndef ASN1C_NO_CTX_MEMBERS
 static int
 ANY_text_prepare(const asn_TYPE_descriptor_t *td, void **target,
                  size_t input_size, asn_TYPE_descriptor_t *descriptor,
@@ -419,7 +444,7 @@ ANY_text_prepare(const asn_TYPE_descriptor_t *td, void **target,
     original = td->specifics ? (const asn_OCTET_STRING_specifics_t *)td->specifics
                              : &asn_SPC_ANY_specs;
     if(original->struct_size < sizeof(ANY_t)
-    || original->ctx_offset != offsetof(ANY_t, _asn_ctx)) return -1;
+    || original->ctx_offset != ANY_CTX_OFFSET) return -1;
     value = (ANY_t *)*target;
     if(!value) {
         value = (ANY_t *)CALLOC(1, original->struct_size);
@@ -451,6 +476,7 @@ ANY_text_commit(ANY_t *value, const OCTET_STRING_t *view) {
     value->size = (int)view->size;
     value->_asn_ctx = view->_asn_ctx;
 }
+#endif /* !ASN1C_NO_CTX_MEMBERS */
 #endif
 
 #if !defined(ASN_DISABLE_XER_SUPPORT)
@@ -465,6 +491,11 @@ ANY_text_commit(ANY_t *value, const OCTET_STRING_t *view) {
 asn_dec_rval_t
 ANY_decode_xer(const asn_codec_ctx_t *codec, const asn_TYPE_descriptor_t *td,
                void **target, const char *name, const void *input, size_t size) {
+#ifdef ASN1C_NO_CTX_MEMBERS
+    /* ANY_t is layout-identical to OCTET_STRING_t here: decode in place, so
+       the external arena keys on the real (heap) value, never a stack view. */
+    return OCTET_STRING_decode_xer_hex(codec, td, target, name, input, size);
+#else
     asn_TYPE_descriptor_t descriptor;
     asn_OCTET_STRING_specifics_t specs;
     OCTET_STRING_t view;
@@ -476,6 +507,7 @@ ANY_decode_xer(const asn_codec_ctx_t *codec, const asn_TYPE_descriptor_t *td,
                                         name, input, size);
     ANY_text_commit((ANY_t *)*target, &view);
     return result;
+#endif
 }
 #endif
 
@@ -518,6 +550,9 @@ asn_dec_rval_t
 ANY_decode_jer(const asn_codec_ctx_t *codec, const asn_TYPE_descriptor_t *td,
                const asn_jer_constraints_t *constraints, void **target,
                const void *input, size_t size) {
+#ifdef ASN1C_NO_CTX_MEMBERS
+    return OCTET_STRING_decode_jer_hex(codec, td, constraints, target, input, size);
+#else
     asn_TYPE_descriptor_t descriptor;
     asn_OCTET_STRING_specifics_t specs;
     OCTET_STRING_t view;
@@ -533,6 +568,7 @@ ANY_decode_jer(const asn_codec_ctx_t *codec, const asn_TYPE_descriptor_t *td,
                                         &temporary, input, size);
     ANY_text_commit((ANY_t *)*target, &view);
     return result;
+#endif
 }
 #endif
 
@@ -548,6 +584,9 @@ ANY_decode_jer(const asn_codec_ctx_t *codec, const asn_TYPE_descriptor_t *td,
 asn_dec_rval_t
 ANY_decode_ber(const asn_codec_ctx_t *codec, const asn_TYPE_descriptor_t *td,
                void **target, const void *input, size_t size, int tag_mode) {
+#ifdef ASN1C_NO_CTX_MEMBERS
+    return OCTET_STRING_decode_ber(codec, td, target, input, size, tag_mode);
+#else
     asn_TYPE_descriptor_t descriptor;
     asn_OCTET_STRING_specifics_t specs;
     OCTET_STRING_t view;
@@ -559,6 +598,7 @@ ANY_decode_ber(const asn_codec_ctx_t *codec, const asn_TYPE_descriptor_t *td,
                                      input, size, tag_mode);
     ANY_text_commit((ANY_t *)*target, &view);
     return result;
+#endif
 }
 
 /*
