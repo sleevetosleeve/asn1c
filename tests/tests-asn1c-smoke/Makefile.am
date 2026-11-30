@@ -47,6 +47,14 @@ TESTS += check-issue-607.sh
 TESTS += check-issue-596.sh
 TESTS += check-strict-mode.sh
 TESTS += check-strict-mode-cli.sh
+# -fno-ctx-members variants of the six plain-entry-point smoke tests above:
+# same vectors, generated with -fno-ctx-members, decoded via *_decode_ctx().
+TESTS += check-encoding-instructions.-fno-ctx-members.sh
+TESTS += check-JER-open-type.-fno-ctx-members.sh
+TESTS += check-SET-ber-open.-fno-ctx-members.sh
+TESTS += check-SET-open-type.-fno-ctx-members.sh
+TESTS += check-explicit-enum-tags.-fno-ctx-members.sh
+TESTS += check-strict-mode.-fno-ctx-members.sh
 
 CLEANFILES = Makefile.am.* *.[acho] check-*.log check-*.trs
 
@@ -55,7 +63,8 @@ EXTRA_DIST = README $(srcdir)/check-*.sh $(srcdir)/data/fprefix-link.asn \
 	$(srcdir)/data/issue-588-template.asn1 $(srcdir)/data/issue-588-use.asn1 \
 	$(srcdir)/data/issue-587-template.asn1 $(srcdir)/data/issue-587-use.asn1 \
 	$(srcdir)/data/issue-607-xer.asn1 $(srcdir)/data/issue-607-xer.c \
-	$(srcdir)/data/explicit-enum-tags.asn1 $(srcdir)/data/explicit-enum-tags.c
+	$(srcdir)/data/explicit-enum-tags.asn1 $(srcdir)/data/explicit-enum-tags.c \
+	$(srcdir)/data/explicit-enum-tags-no-ctx.c $(srcdir)/data/strict-mode-no-ctx.c
 
 clean-local:
 	rm -rf test-*
