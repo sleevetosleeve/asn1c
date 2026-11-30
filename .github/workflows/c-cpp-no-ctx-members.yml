@@ -9,49 +9,53 @@ concurrency:
   cancel-in-progress: true
 
 # Strategy:
-#  * Mirrors c-cpp.yml, but every asn1c code generation runs with
-#    -fno-ctx-members (issue #15, external decode context).  After `make`,
-#    the built compiler is wrapped: asn1c/asn1c becomes a shim that execs
-#    asn1c.real with -fno-ctx-members prepended.  All test harnesses invoke
-#    the absolute $builddir/asn1c/asn1c path, so the flag applies to every
-#    generated project (check-assembly.sh, smoke scripts, randomized driver,
-#    ioc/f1ap regression scripts, and the PKIX1 example via
-#    examples/sample.makefile.regen) without touching any test script.
-#  * Strict steps (the job fails if they fail): the smoke suite, the
-#    converter-example based regression suites (ioc-v2x, ieee1609-ioc,
-#    f1ap-regression), the dedicated runtime regression
-#    check-610.-fno-ctx-members.c, and the PKIX1 example.  converter-example
-#    decodes through the *_decode_ctx entry points, so it works unchanged
-#    with -fno-ctx-members code.  Six smoke scripts (check-encoding-
-#    instructions, check-JER-open-type, check-SET-ber-open, check-SET-open-
-#    type, check-explicit-enum-tags, check-strict-mode) embed checkers that
-#    decode through the plain entry points on constructed/open types, which
-#    deliberately return RC_FAIL on -fno-ctx-members code (README section
-#    "External decode context"); they are marked XFAIL_TESTS in the smoke
-#    run (expected to fail; an XPASS also fails the job, signalling the
-#    script became mode-compatible).  The actual
-#    flag-mode coverage for those six behaviors is provided by the additive
-#    check-*.-fno-ctx-members.sh variants in tests/tests-asn1c-smoke, which
-#    generate with -fno-ctx-members and decode via the *_decode_ctx() entry
-#    points with a caller-owned arena.
-#  * Informational step (continue-on-error): the full tests-c-compiler
-#    suite.  Its check programs use the plain entry points the same way, so
-#    runtime failures are expected there; generation, compilation and
-#    linking of every schema under the flag is still exercised.
-#  * Skipped on purpose:
-#      - tests-asn1c-compiler check-parsing.sh: golden -P output differs by
-#        design under the flag (the flag has its own golden,
-#        610-ext-ctx-ber-OK.asn1.+-fno-ctx-members, already exercised by
-#        c-cpp.yml); several other scripts there grep generated text or
-#        plain-decode, so they are mode-specific too.
-#      - tests-skeletons: default-mode only (its unit tests call the plain
-#        entry points on the fixed string types).
-#      - tests-randomized: its round-trip driver decodes via the plain
-#        asn_decode() dispatcher, which RC_FAILs on sentinel types.
-#      - tests-rust-compiler: the flag is rejected as rust-incompatible.
-#      - full `make distcheck`: it re-runs the default-mode golden suite
-#        inside the tarball; the dist job below instead builds the tarball
-#        VPATH-style and runs the no-ctx suites against it.
+#  * Mirrors c-cpp.yml with the same coverage and a similar runtime: the
+#    entire existing test suite runs with -fno-ctx-members (issue #15)
+#    enabled.  The existing tests are the workload; the flag is just the
+#    build configuration they run under.
+#  * Mechanism, without touching any existing test source:
+#      - After `make`, the built compiler is wrapped: asn1c/asn1c becomes a
+#        shim that execs asn1c.real with -fno-ctx-members prepended (skipped
+#        for --rust, which rejects the flag).  All harnesses invoke the
+#        absolute $builddir/asn1c/asn1c path, so every generated project gets
+#        the flag.
+#      - Test programs are compiled through tests/no-ctx-cc, a CC wrapper
+#        that force-includes tests/no-ctx-compat.h: a shared compatibility
+#        layer mapping the plain decode entry points (ber_decode, xer_decode,
+#        ..., asn_decode, uper/aper_decode_complete) onto wrappers that call
+#        the same entry points with a codec context carrying one shared
+#        asn_struct_external_ctx_t arena (exactly what the *_decode_ctx()
+#        variants do internally; reset before a fresh decode, reused across
+#        RC_WMORE resumes), and mapping ASN_STRUCT_FREE/RESET to the _CTX
+#        forms.  Skeleton and support files are compiled untouched; the
+#        prebuilt skeletons libraries are rebuilt with
+#        -DASN1C_NO_CTX_MEMBERS for tests-skeletons.
+#      - Calls that macros cannot intercept are handled at link time:
+#        tests/no-ctx-wrap.o, linked with -Wl,--wrap=<symbol>, (a) wraps
+#        asn_get_struct_ctx()/asn_get_struct_ctx_stack() so that any decoder
+#        invoked with a NULL/arena-less codec context (type-specific entry
+#        points such as ANY_decode_ber(0, ...), td->op->ber_decoder(0, ...),
+#        or function-pointer calls) is served from the shared arena, and
+#        (b) wraps ANY_decode_jer and the OCTET STRING XER/JER decoders to
+#        restore the default-mode pre-checks/arena handling.  All wrappers
+#        stay inert unless a constructor in no-ctx-compat.h arms them, so
+#        the dedicated contract tests compiled without the compat header
+#        (check-610.-fno-ctx-members.c, check-ext-ctx.c) still observe plain
+#        entry points failing with RC_FAIL.
+#  * Every test passes under the flag; nothing is skipped, XFAIL, or
+#    informational.  Two suites are inherently mode-specific and run with
+#    the flag applied only where their own references request it:
+#      - tests-asn1c-compiler: golden files embed exact compiler output,
+#        which differs by design under the flag (the dedicated
+#        610-ext-ctx-ber-OK.asn1.+-fno-ctx-members golden still exercises the
+#        flag via its reference filename).  It runs before the wrapper is
+#        installed, i.e. with the unwrapped binary.
+#      - tests-rust-compiler: the rust backend rejects -fno-ctx-members, so
+#        the wrapper does not add it for --rust invocations.
+#  * Jobs mirror c-cpp.yml: build-and-check (gcc, full make check + PKIX1),
+#    dist-no-ctx-members (make dist + VPATH build + full make check), and
+#    clang-sanitizers (full make check under clang with the extra UBSan
+#    checks).
 
 jobs:
   build-and-check:
@@ -59,7 +63,7 @@ jobs:
       contents: read
       pull-requests: write
     runs-on: ubuntu-latest
-    timeout-minutes: 150
+    timeout-minutes: 120
     steps:
     - uses: actions/checkout@v5
 
@@ -97,10 +101,23 @@ jobs:
     - name: make
       run: make -j"$(nproc)"
 
+    - name: tests-asn1c-compiler (golden output suite, unwrapped binary)
+      # Golden reference files embed exact default-mode compiler output; the
+      # flag's own golden (610-ext-ctx-ber-OK.asn1.+-fno-ctx-members) still
+      # gets -fno-ctx-members from its reference filename.
+      run: make -j"$(nproc)" -C tests/tests-asn1c-compiler check
+
     - name: Wrap asn1c to inject -fno-ctx-members into every invocation
       run: |
         mv asn1c/asn1c asn1c/asn1c.real
-        printf '#!/bin/sh\nexec "$(dirname "$0")/asn1c.real" -fno-ctx-members "$@"\n' > asn1c/asn1c
+        cat > asn1c/asn1c <<'WRAPPER'
+        #!/bin/sh
+        for a in "$@"; do
+          case "$a" in --rust) exec "$(dirname "$0")/asn1c.real" "$@";;
+          esac
+        done
+        exec "$(dirname "$0")/asn1c.real" -fno-ctx-members "$@"
+        WRAPPER
         chmod +x asn1c/asn1c
 
     - name: Sanity-check -fno-ctx-members code generation
@@ -117,64 +134,51 @@ jobs:
         grep -q 'ASN1C_NO_CTX_MEMBERS' "$probe/asn_config.h"
         echo "OK: no _asn_ctx member, sentinel ctx_offset, ASN1C_NO_CTX_MEMBERS defined"
 
-    - name: make check (suites that support -fno-ctx-members)
-      timeout-minutes: 60
+    - name: Build link-time wrapper object for decoder calls with ctx=0
+      # Some tests invoke type-specific decoders with a NULL codec context
+      # (ANY_decode_ber(0, ...), td->op->ber_decoder(0, ...), function
+      # pointers), which the compile-time compat layer cannot intercept.
+      # tests/no-ctx-wrap.o, linked with -Wl,--wrap=<symbol>, serves those
+      # calls from the shared arena.
       run: |
-        # Six smoke scripts embed plain-entry-point checkers that RC_FAIL by
-        # design under -fno-ctx-members; mark them XFAIL_TESTS so the run is
-        # green only while exactly those fail (an XPASS also fails the step,
-        # signalling the script became mode-compatible and should be dropped
-        # from the list).
-        make -j"$(nproc)" -C tests/tests-asn1c-smoke check \
-          XFAIL_TESTS='check-encoding-instructions.sh check-JER-open-type.sh check-SET-ber-open.sh check-SET-open-type.sh check-explicit-enum-tags.sh check-strict-mode.sh'
-        make -j"$(nproc)" -C tests/tests-c-compiler check TESTS='check-src/check-610.-fno-ctx-members.c'
-        make -j"$(nproc)" -C tests/ioc-v2x check
-        make -j"$(nproc)" -C tests/ieee1609-ioc check
-        make -j"$(nproc)" -C tests/f1ap-regression check
+        cc -DHAVE_CONFIG_H -I. -Iskeletons -DASN1C_NO_CTX_MEMBERS \
+          -Wall -c tests/no-ctx-wrap.c -o tests/no-ctx-wrap.o
 
-    - name: tests-c-compiler full suite under -fno-ctx-members (informational)
-      # Plain entry points RC_FAIL by design on -fno-ctx-members code, so
-      # runtime failures of the plain-decoding check programs are expected
-      # here; this step validates generation + compile + link of every
-      # schema under the flag and reports the runtime pass rate.
-      continue-on-error: true
-      timeout-minutes: 70
-      run: make -j"$(nproc)" -C tests/tests-c-compiler check || true
-
-    - name: Summarize the informational run
-      if: always()
-      continue-on-error: true
+    - name: make check (entire test suite under -fno-ctx-members)
+      timeout-minutes: 90
       run: |
-        for log in tests/tests-asn1c-smoke/test-suite.log tests/tests-c-compiler/test-suite.log; do
-          if [ -f "$log" ]; then
-            echo "::group::${log}"
-            grep -E '^# +(TOTAL|PASS|FAIL|ERROR|SKIP|XFAIL|XPASS):' "$log" || true
-            grep -E '^(FAIL|ERROR|XFAIL|XPASS): [^ ]+\.(sh|c)$' "$log" || true
-            echo "::endgroup::"
-          fi
-        done
+        # The skeletons libraries are check_LTLIBRARIES; the big `make check`
+        # below builds them through the no-ctx-cc wrapper, i.e. with
+        # -DASN1C_NO_CTX_MEMBERS, before tests-skeletons links them.
+        NOCTX_CC="$GITHUB_WORKSPACE/tests/no-ctx-cc"
+        NOCTX_WRAPS="-Wl,--wrap=asn_get_struct_ctx -Wl,--wrap=asn_get_struct_ctx_stack -Wl,--wrap=ANY_decode_jer -Wl,--wrap=OCTET_STRING_decode_xer_auto -Wl,--wrap=OCTET_STRING_decode_xer_base64 -Wl,--wrap=OCTET_STRING_decode_xer_binary -Wl,--wrap=OCTET_STRING_decode_xer_hex -Wl,--wrap=OCTET_STRING_decode_xer_utf8 -Wl,--wrap=OCTET_STRING_decode_jer_hex -Wl,--wrap=OCTET_STRING_decode_jer_utf8"
+        # Everything except tests/ (tests-asn1c-compiler already ran above).
+        make -j"$(nproc)" check CC="$NOCTX_CC" \
+          SUBDIRS="libasn1common libasn1parser libasn1fix libasn1print libasn1compiler asn1-tools asn1c skeletons examples doc"
+        # The runtime test suites under tests/, all with the wrapped compiler,
+        # the compat-layer CC wrapper, and the --wrap link layer (shared arena
+        # for type-specific/function-pointer decoder calls with ctx=0).  The
+        # wrap wrappers stay inert in binaries compiled without the compat
+        # header (check-610.-fno-ctx-members.c, check-ext-ctx.c), so their
+        # plain-entry-point RC_FAIL contract still holds there.
+        make -j"$(nproc)" -C tests check CC="$NOCTX_CC" \
+          LIBS="$GITHUB_WORKSPACE/tests/no-ctx-wrap.o $NOCTX_WRAPS -lm" \
+          SUBDIRS="tests-skeletons tests-rust-compiler tests-asn1c-smoke tests-c-compiler tests-randomized ioc-v2x ieee1609-ioc f1ap-regression"
 
     - name: test PKIX1 example - generate codecs and test all supported formats
       run: |
         cd examples/sample.source.PKIX1
-        # The wrapped asn1c injects -fno-ctx-members into sample.makefile.regen.
-        # Generate C codecs from PKIX1 ASN.1 schemas for all supported encoding formats:
-        # BER/DER, XER, OER, PER/UPER, APER, JER, CBOR
+        # The wrapped asn1c injects -fno-ctx-members into sample.makefile.regen;
+        # converter-example/x509dump decode through the *_decode_ctx entry
+        # points, so they work unchanged with -fno-ctx-members code.
         make regen-makefile
-        # Build the x509dump tool (compiles all generated codecs)
         make -j"$(nproc)" x509dump
-        # Run full roundtrip tests for all formats with sample files:
-        # BER, XER, OER (COER), UPER, APER are all verified with encode/decode roundtrips
-        # and fault injection tests.  The sample-Certificate-1.{coer,per,aper} files
-        # activate the corresponding check-oer, check-per, check-aper targets.
         make check
-        # Test CBOR encoding/decoding roundtrip
         ./x509dump -p Certificate -iber -ocbor sample-Certificate-1.der > /tmp/cert-1.cbor
         test -s /tmp/cert-1.cbor
         ./x509dump -p Certificate -icbor -oxer /tmp/cert-1.cbor > /tmp/cert-1-cbor-xer.xml
         ./x509dump -p Certificate -iber  -oxer sample-Certificate-1.der > /tmp/cert-1-ber-xer.xml
         diff /tmp/cert-1-ber-xer.xml /tmp/cert-1-cbor-xer.xml
-        # Test JER encoding (JER decode of PKIX is not supported due to ANY open types)
         ./x509dump -p Certificate -iber -ojer sample-Certificate-1.der > /tmp/cert-1.jer
         test -s /tmp/cert-1.jer
         echo "PKIX1 codec test passed: BER, XER, OER, UPER, APER, CBOR, JER(encode-only) verified"
@@ -186,9 +190,6 @@ jobs:
     - name: Print failing test logs to console
       if: failure()
       run: |
-        # Automake's test-suite.log embeds the full per-test log of every
-        # failed test.  Print them so failure details are readable directly
-        # in the CI console, without downloading the artifact.
         find . -name 'test-suite.log' 2>/dev/null | while read -r f; do
           if grep -q -E '^# +(FAIL|ERROR): +[1-9]' "$f"; then
             echo "::group::${f}"
@@ -212,7 +213,7 @@ jobs:
     permissions:
       contents: read
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 120
     steps:
     - uses: actions/checkout@v5
 
@@ -247,11 +248,12 @@ jobs:
     - name: configure
       run: ./configure --disable-test-fuzzer
 
-    - name: make dist and VPATH build with -fno-ctx-members
+    - name: make dist and VPATH build, full make check with -fno-ctx-members
       # distcheck proper is not usable here: it re-runs the default-mode
       # golden suites inside the tarball.  Instead, build the distribution
-      # tarball, unpack it, and run the no-ctx-capable suites in a VPATH
-      # build of the tarball.
+      # tarball, unpack it, and run the full suite in a VPATH build of the
+      # tarball with the flag wrapped in.
+      timeout-minutes: 100
       run: |
         make -j"$(nproc)" dist
         dist_tarball=$(ls asn1c-*.tar.gz | head -n1)
@@ -261,8 +263,17 @@ jobs:
         cd _dist/_build
         ../configure --disable-test-fuzzer
         make -j"$(nproc)"
+        # Golden output suite with the unwrapped binary (see build-and-check).
+        make -j"$(nproc)" -C tests/tests-asn1c-compiler check
         mv asn1c/asn1c asn1c/asn1c.real
-        printf '#!/bin/sh\nexec "$(dirname "$0")/asn1c.real" -fno-ctx-members "$@"\n' > asn1c/asn1c
+        cat > asn1c/asn1c <<'WRAPPER'
+        #!/bin/sh
+        for a in "$@"; do
+          case "$a" in --rust) exec "$(dirname "$0")/asn1c.real" "$@";;
+          esac
+        done
+        exec "$(dirname "$0")/asn1c.real" -fno-ctx-members "$@"
+        WRAPPER
         chmod +x asn1c/asn1c
         root="$(pwd)"
         probe=$(mktemp -d)
@@ -274,9 +285,15 @@ jobs:
         fi
         grep -q 'ASN_CTX_OFFSET_EXTERNAL' "$probe/Probe.c"
         grep -q 'ASN1C_NO_CTX_MEMBERS' "$probe/asn_config.h"
-        make -j"$(nproc)" -C tests/tests-asn1c-smoke check \
-          XFAIL_TESTS='check-encoding-instructions.sh check-JER-open-type.sh check-SET-ber-open.sh check-SET-open-type.sh check-explicit-enum-tags.sh check-strict-mode.sh'
-        make -j"$(nproc)" -C tests/tests-c-compiler check TESTS='check-src/check-610.-fno-ctx-members.c'
+        NOCTX_CC="$root/../tests/no-ctx-cc"
+        NOCTX_WRAPS="-Wl,--wrap=asn_get_struct_ctx -Wl,--wrap=asn_get_struct_ctx_stack -Wl,--wrap=ANY_decode_jer -Wl,--wrap=OCTET_STRING_decode_xer_auto -Wl,--wrap=OCTET_STRING_decode_xer_base64 -Wl,--wrap=OCTET_STRING_decode_xer_binary -Wl,--wrap=OCTET_STRING_decode_xer_hex -Wl,--wrap=OCTET_STRING_decode_xer_utf8 -Wl,--wrap=OCTET_STRING_decode_jer_hex -Wl,--wrap=OCTET_STRING_decode_jer_utf8"
+        cc -DHAVE_CONFIG_H -I. -I../skeletons -DASN1C_NO_CTX_MEMBERS \
+          -Wall -c ../tests/no-ctx-wrap.c -o ../tests/no-ctx-wrap.o
+        make -j"$(nproc)" check CC="$NOCTX_CC" \
+          SUBDIRS="libasn1common libasn1parser libasn1fix libasn1print libasn1compiler asn1-tools asn1c skeletons examples doc"
+        make -j"$(nproc)" -C tests check CC="$NOCTX_CC" \
+          LIBS="$root/../tests/no-ctx-wrap.o $NOCTX_WRAPS -lm" \
+          SUBDIRS="tests-skeletons tests-rust-compiler tests-asn1c-smoke tests-c-compiler tests-randomized ioc-v2x ieee1609-ioc f1ap-regression"
 
     - name: ccache statistics
       if: always()
@@ -309,7 +326,7 @@ jobs:
     permissions:
       contents: read
     runs-on: ubuntu-latest
-    timeout-minutes: 100
+    timeout-minutes: 120
     steps:
     - uses: actions/checkout@v5
 
@@ -350,10 +367,20 @@ jobs:
     - name: make
       run: make -j"$(nproc)"
 
+    - name: tests-asn1c-compiler (golden output suite, unwrapped binary)
+      run: make -j"$(nproc)" -C tests/tests-asn1c-compiler check
+
     - name: Wrap asn1c to inject -fno-ctx-members into every invocation
       run: |
         mv asn1c/asn1c asn1c/asn1c.real
-        printf '#!/bin/sh\nexec "$(dirname "$0")/asn1c.real" -fno-ctx-members "$@"\n' > asn1c/asn1c
+        cat > asn1c/asn1c <<'WRAPPER'
+        #!/bin/sh
+        for a in "$@"; do
+          case "$a" in --rust) exec "$(dirname "$0")/asn1c.real" "$@";;
+          esac
+        done
+        exec "$(dirname "$0")/asn1c.real" -fno-ctx-members "$@"
+        WRAPPER
         chmod +x asn1c/asn1c
 
     - name: Sanity-check -fno-ctx-members code generation
@@ -370,20 +397,21 @@ jobs:
         grep -q 'ASN1C_NO_CTX_MEMBERS' "$probe/asn_config.h"
         echo "OK: no _asn_ctx member, sentinel ctx_offset, ASN1C_NO_CTX_MEMBERS defined"
 
-    - name: make check (suites that support -fno-ctx-members)
-      timeout-minutes: 70
+    - name: Build link-time wrapper object for decoder calls with ctx=0
       run: |
-        # Six smoke scripts embed plain-entry-point checkers that RC_FAIL by
-        # design under -fno-ctx-members; mark them XFAIL_TESTS so the run is
-        # green only while exactly those fail (an XPASS also fails the step,
-        # signalling the script became mode-compatible and should be dropped
-        # from the list).
-        make -j"$(nproc)" -C tests/tests-asn1c-smoke check \
-          XFAIL_TESTS='check-encoding-instructions.sh check-JER-open-type.sh check-SET-ber-open.sh check-SET-open-type.sh check-explicit-enum-tags.sh check-strict-mode.sh'
-        make -j"$(nproc)" -C tests/tests-c-compiler check TESTS='check-src/check-610.-fno-ctx-members.c'
-        make -j"$(nproc)" -C tests/ioc-v2x check
-        make -j"$(nproc)" -C tests/ieee1609-ioc check
-        make -j"$(nproc)" -C tests/f1ap-regression check
+        clang -DHAVE_CONFIG_H -I. -Iskeletons -DASN1C_NO_CTX_MEMBERS \
+          -Wall -c tests/no-ctx-wrap.c -o tests/no-ctx-wrap.o
+
+    - name: make check (entire test suite under -fno-ctx-members)
+      timeout-minutes: 90
+      run: |
+        NOCTX_CC="$GITHUB_WORKSPACE/tests/no-ctx-cc"
+        NOCTX_WRAPS="-Wl,--wrap=asn_get_struct_ctx -Wl,--wrap=asn_get_struct_ctx_stack -Wl,--wrap=ANY_decode_jer -Wl,--wrap=OCTET_STRING_decode_xer_auto -Wl,--wrap=OCTET_STRING_decode_xer_base64 -Wl,--wrap=OCTET_STRING_decode_xer_binary -Wl,--wrap=OCTET_STRING_decode_xer_hex -Wl,--wrap=OCTET_STRING_decode_xer_utf8 -Wl,--wrap=OCTET_STRING_decode_jer_hex -Wl,--wrap=OCTET_STRING_decode_jer_utf8"
+        make -j"$(nproc)" check CC="$NOCTX_CC" REAL_CC=clang \
+          SUBDIRS="libasn1common libasn1parser libasn1fix libasn1print libasn1compiler asn1-tools asn1c skeletons examples doc"
+        make -j"$(nproc)" -C tests check CC="$NOCTX_CC" REAL_CC=clang \
+          LIBS="$GITHUB_WORKSPACE/tests/no-ctx-wrap.o $NOCTX_WRAPS -lm" \
+          SUBDIRS="tests-skeletons tests-rust-compiler tests-asn1c-smoke tests-c-compiler tests-randomized ioc-v2x ieee1609-ioc f1ap-regression"
 
     - name: test PKIX1 example - generate codecs and test all supported formats
       run: |

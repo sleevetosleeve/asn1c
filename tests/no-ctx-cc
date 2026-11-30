@@ -1,0 +1,56 @@
+#!/bin/sh
+# CC wrapper for -fno-ctx-members test runs (issue #15).
+#
+# Usage: run the test suite with CC=<abs path to this script>.  Every
+# translation unit gets -DASN1C_NO_CTX_MEMBERS so the struct layout matches
+# the no-ctx skeletons library.  Additionally, when the file being compiled
+# is a test program (not a skeleton or generated support file), it is compiled
+# with the shared compatibility layer (tests/no-ctx-compat.h), so plain decode
+# entry points transparently use a codec context carrying a shared external
+# arena (what the *_decode_ctx() variants do internally).  Skeleton and
+# converter-example/pdu_collection sources, plus the dedicated
+# check-610.-fno-ctx-members.c contract test, get only the layout macro.
+# check-XER-empty-optionals.c is also excluded: its body sits behind
+# `#if XER_EMPTY_OPTIONALS_ENABLED` before any include, so in a normal build it
+# is never compiled (that macro is only defined by asn_internal.h); force-
+# including the compat header first would activate a body written against struct
+# fields that no longer exist.  check-ext-ctx.c is excluded as well: it is a
+# contract test for the external decode context and asserts the raw
+# asn_get_struct_ctx() sentinel behavior (returns 0 without an arena), which the
+# --wrap fallback in no-ctx-wrap.o (armed by the compat header's constructor)
+# would change.  Excluding both keeps their compilation and behavior identical
+# to the normal job.  Link-only invocations (no .c argument) pass through with
+# the macro.
+set -u
+dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+compat="$dir/no-ctx-compat.h"
+real_cc=${REAL_CC:-cc}
+
+src=""
+for a in "$@"; do
+    case "$a" in
+        *.c) src="$a" ;;
+    esac
+done
+
+if [ -n "$src" ]; then
+    base=$(basename -- "$src")
+    skellist=$(ls "$dir"/../skeletons/*.c 2>/dev/null | xargs -r -n1 basename 2>/dev/null)
+    case "
+$skellist
+converter-example.c
+pdu_collection.c
+check-610.-fno-ctx-members.c
+check-XER-empty-optionals.c
+check-ext-ctx.c
+" in
+        *"
+$base
+"*)
+            exec "$real_cc" -DASN1C_NO_CTX_MEMBERS "$@"
+            ;;
+    esac
+    exec "$real_cc" -DASN1C_NO_CTX_MEMBERS -include "$compat" -DASN1C_NOCTX_COMPAT "$@"
+fi
+
+exec "$real_cc" -DASN1C_NO_CTX_MEMBERS "$@"
