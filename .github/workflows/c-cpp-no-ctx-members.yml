@@ -147,23 +147,33 @@ jobs:
     - name: make check (entire test suite under -fno-ctx-members)
       timeout-minutes: 90
       run: |
-        # The skeletons libraries are check_LTLIBRARIES; the big `make check`
-        # below builds them through the no-ctx-cc wrapper, i.e. with
-        # -DASN1C_NO_CTX_MEMBERS, before tests-skeletons links them.
+        # Do NOT pass SUBDIRS=... on the command line: command-line variables
+        # propagate into every recursive sub-make, so e.g. asn1-tools would try
+        # to "cd libasn1common" inside itself and fail.  Run each suite
+        # directory explicitly instead.
+        # The skeletons libraries are check_LTLIBRARIES; building
+        # skeletons/check through the no-ctx-cc wrapper compiles them with
+        # -DASN1C_NO_CTX_MEMBERS before tests-skeletons links them.
         NOCTX_CC="$GITHUB_WORKSPACE/tests/no-ctx-cc"
         NOCTX_WRAPS="-Wl,--wrap=asn_get_struct_ctx -Wl,--wrap=asn_get_struct_ctx_stack -Wl,--wrap=ANY_decode_jer -Wl,--wrap=OCTET_STRING_decode_xer_auto -Wl,--wrap=OCTET_STRING_decode_xer_base64 -Wl,--wrap=OCTET_STRING_decode_xer_binary -Wl,--wrap=OCTET_STRING_decode_xer_hex -Wl,--wrap=OCTET_STRING_decode_xer_utf8 -Wl,--wrap=OCTET_STRING_decode_jer_hex -Wl,--wrap=OCTET_STRING_decode_jer_utf8"
+        NOCTX_LIBS="$GITHUB_WORKSPACE/tests/no-ctx-wrap.o $NOCTX_WRAPS -lm"
+        fail=0
         # Everything except tests/ (tests-asn1c-compiler already ran above).
-        make -j"$(nproc)" check CC="$NOCTX_CC" \
-          SUBDIRS="libasn1common libasn1parser libasn1fix libasn1print libasn1compiler asn1-tools asn1c skeletons examples doc"
+        for d in libasn1common libasn1parser libasn1fix libasn1print libasn1compiler asn1-tools asn1c skeletons examples doc; do
+          echo "=== make -C $d check ==="
+          make -j"$(nproc)" -C "$d" check CC="$NOCTX_CC" || fail=1
+        done
         # The runtime test suites under tests/, all with the wrapped compiler,
         # the compat-layer CC wrapper, and the --wrap link layer (shared arena
         # for type-specific/function-pointer decoder calls with ctx=0).  The
         # wrap wrappers stay inert in binaries compiled without the compat
         # header (check-610.-fno-ctx-members.c, check-ext-ctx.c), so their
         # plain-entry-point RC_FAIL contract still holds there.
-        make -j"$(nproc)" -C tests check CC="$NOCTX_CC" \
-          LIBS="$GITHUB_WORKSPACE/tests/no-ctx-wrap.o $NOCTX_WRAPS -lm" \
-          SUBDIRS="tests-skeletons tests-rust-compiler tests-asn1c-smoke tests-c-compiler tests-randomized ioc-v2x ieee1609-ioc f1ap-regression"
+        for d in tests-skeletons tests-rust-compiler tests-asn1c-smoke tests-c-compiler tests-randomized ioc-v2x ieee1609-ioc f1ap-regression; do
+          echo "=== make -C tests/$d check ==="
+          make -j"$(nproc)" -C "tests/$d" check CC="$NOCTX_CC" LIBS="$NOCTX_LIBS" || fail=1
+        done
+        exit $fail
 
     - name: test PKIX1 example - generate codecs and test all supported formats
       run: |
@@ -287,13 +297,21 @@ jobs:
         grep -q 'ASN1C_NO_CTX_MEMBERS' "$probe/asn_config.h"
         NOCTX_CC="$root/../tests/no-ctx-cc"
         NOCTX_WRAPS="-Wl,--wrap=asn_get_struct_ctx -Wl,--wrap=asn_get_struct_ctx_stack -Wl,--wrap=ANY_decode_jer -Wl,--wrap=OCTET_STRING_decode_xer_auto -Wl,--wrap=OCTET_STRING_decode_xer_base64 -Wl,--wrap=OCTET_STRING_decode_xer_binary -Wl,--wrap=OCTET_STRING_decode_xer_hex -Wl,--wrap=OCTET_STRING_decode_xer_utf8 -Wl,--wrap=OCTET_STRING_decode_jer_hex -Wl,--wrap=OCTET_STRING_decode_jer_utf8"
+        NOCTX_LIBS="$root/../tests/no-ctx-wrap.o $NOCTX_WRAPS -lm"
         cc -DHAVE_CONFIG_H -I. -I../skeletons -DASN1C_NO_CTX_MEMBERS \
           -Wall -c ../tests/no-ctx-wrap.c -o ../tests/no-ctx-wrap.o
-        make -j"$(nproc)" check CC="$NOCTX_CC" \
-          SUBDIRS="libasn1common libasn1parser libasn1fix libasn1print libasn1compiler asn1-tools asn1c skeletons examples doc"
-        make -j"$(nproc)" -C tests check CC="$NOCTX_CC" \
-          LIBS="$root/../tests/no-ctx-wrap.o $NOCTX_WRAPS -lm" \
-          SUBDIRS="tests-skeletons tests-rust-compiler tests-asn1c-smoke tests-c-compiler tests-randomized ioc-v2x ieee1609-ioc f1ap-regression"
+        # No SUBDIRS=... overrides on the command line (they would propagate
+        # into every recursive sub-make); run each suite directory explicitly.
+        fail=0
+        for d in libasn1common libasn1parser libasn1fix libasn1print libasn1compiler asn1-tools asn1c skeletons examples doc; do
+          echo "=== make -C $d check ==="
+          make -j"$(nproc)" -C "$d" check CC="$NOCTX_CC" || fail=1
+        done
+        for d in tests-skeletons tests-rust-compiler tests-asn1c-smoke tests-c-compiler tests-randomized ioc-v2x ieee1609-ioc f1ap-regression; do
+          echo "=== make -C tests/$d check ==="
+          make -j"$(nproc)" -C "tests/$d" check CC="$NOCTX_CC" LIBS="$NOCTX_LIBS" || fail=1
+        done
+        exit $fail
 
     - name: ccache statistics
       if: always()
@@ -405,13 +423,21 @@ jobs:
     - name: make check (entire test suite under -fno-ctx-members)
       timeout-minutes: 90
       run: |
+        # No SUBDIRS=... overrides on the command line (they would propagate
+        # into every recursive sub-make); run each suite directory explicitly.
         NOCTX_CC="$GITHUB_WORKSPACE/tests/no-ctx-cc"
         NOCTX_WRAPS="-Wl,--wrap=asn_get_struct_ctx -Wl,--wrap=asn_get_struct_ctx_stack -Wl,--wrap=ANY_decode_jer -Wl,--wrap=OCTET_STRING_decode_xer_auto -Wl,--wrap=OCTET_STRING_decode_xer_base64 -Wl,--wrap=OCTET_STRING_decode_xer_binary -Wl,--wrap=OCTET_STRING_decode_xer_hex -Wl,--wrap=OCTET_STRING_decode_xer_utf8 -Wl,--wrap=OCTET_STRING_decode_jer_hex -Wl,--wrap=OCTET_STRING_decode_jer_utf8"
-        make -j"$(nproc)" check CC="$NOCTX_CC" REAL_CC=clang \
-          SUBDIRS="libasn1common libasn1parser libasn1fix libasn1print libasn1compiler asn1-tools asn1c skeletons examples doc"
-        make -j"$(nproc)" -C tests check CC="$NOCTX_CC" REAL_CC=clang \
-          LIBS="$GITHUB_WORKSPACE/tests/no-ctx-wrap.o $NOCTX_WRAPS -lm" \
-          SUBDIRS="tests-skeletons tests-rust-compiler tests-asn1c-smoke tests-c-compiler tests-randomized ioc-v2x ieee1609-ioc f1ap-regression"
+        NOCTX_LIBS="$GITHUB_WORKSPACE/tests/no-ctx-wrap.o $NOCTX_WRAPS -lm"
+        fail=0
+        for d in libasn1common libasn1parser libasn1fix libasn1print libasn1compiler asn1-tools asn1c skeletons examples doc; do
+          echo "=== make -C $d check ==="
+          make -j"$(nproc)" -C "$d" check CC="$NOCTX_CC" REAL_CC=clang || fail=1
+        done
+        for d in tests-skeletons tests-rust-compiler tests-asn1c-smoke tests-c-compiler tests-randomized ioc-v2x ieee1609-ioc f1ap-regression; do
+          echo "=== make -C tests/$d check ==="
+          make -j"$(nproc)" -C "tests/$d" check CC="$NOCTX_CC" REAL_CC=clang LIBS="$NOCTX_LIBS" || fail=1
+        done
+        exit $fail
 
     - name: test PKIX1 example - generate codecs and test all supported formats
       run: |
