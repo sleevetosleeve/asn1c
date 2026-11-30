@@ -28,7 +28,11 @@ concurrency:
 #    decode through the plain entry points on constructed/open types, which
 #    deliberately return RC_FAIL on -fno-ctx-members code (README section
 #    "External decode context"); they are tolerated as expected FAILs in
-#    the smoke run, and any other smoke failure fails the job.
+#    the smoke run, and any other smoke failure fails the job.  The actual
+#    flag-mode coverage for those six behaviors is provided by the additive
+#    check-*.-fno-ctx-members.sh variants in tests/tests-asn1c-smoke, which
+#    generate with -fno-ctx-members and decode via the *_decode_ctx() entry
+#    points with a caller-owned arena.
 #  * Informational step (continue-on-error): the full tests-c-compiler
 #    suite.  Its check programs use the plain entry points the same way, so
 #    runtime failures are expected there; generation, compilation and
