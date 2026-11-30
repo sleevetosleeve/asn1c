@@ -22,13 +22,17 @@ concurrency:
 #    f1ap-regression), the dedicated runtime regression
 #    check-610.-fno-ctx-members.c, and the PKIX1 example.  converter-example
 #    decodes through the *_decode_ctx entry points, so it works unchanged
-#    with -fno-ctx-members code.
-#  * Informational step (continue-on-error): the full tests-c-compiler
-#    suite.  Its check programs use the plain entry points, which
+#    with -fno-ctx-members code.  Six smoke scripts (check-encoding-
+#    instructions, check-JER-open-type, check-SET-ber-open, check-SET-open-
+#    type, check-explicit-enum-tags, check-strict-mode) embed checkers that
+#    decode through the plain entry points on constructed/open types, which
 #    deliberately return RC_FAIL on -fno-ctx-members code (README section
-#    "External decode context"), so runtime failures are expected there;
-#    generation, compilation and linking of every schema under the flag is
-#    still exercised.
+#    "External decode context"); they are tolerated as expected FAILs in
+#    the smoke run, and any other smoke failure fails the job.
+#  * Informational step (continue-on-error): the full tests-c-compiler
+#    suite.  Its check programs use the plain entry points the same way, so
+#    runtime failures are expected there; generation, compilation and
+#    linking of every schema under the flag is still exercised.
 #  * Skipped on purpose:
 #      - tests-asn1c-compiler check-parsing.sh: golden -P output differs by
 #        design under the flag (the flag has its own golden,
@@ -111,7 +115,23 @@ jobs:
     - name: make check (suites that support -fno-ctx-members)
       timeout-minutes: 60
       run: |
-        make -j"$(nproc)" -C tests/tests-asn1c-smoke check
+        # Six smoke scripts embed plain-entry-point checkers that RC_FAIL by
+        # design under -fno-ctx-members; they are tolerated as expected FAILs
+        # here, and any other smoke failure fails this step.
+        rc=0
+        make -j"$(nproc)" -C tests/tests-asn1c-smoke check || rc=$?
+        log=tests/tests-asn1c-smoke/test-suite.log
+        if [ "$rc" -ne 0 ]; then
+          test -f "$log" || { echo "smoke harness failed without test-suite.log" >&2; exit 1; }
+          unexpected=$(grep -E '^(FAIL|ERROR):' "$log" \
+            | sed -E 's/^(FAIL|ERROR): ([^ ]+).*/\2/' | sort -u \
+            | grep -vxE 'check-encoding-instructions.sh|check-JER-open-type.sh|check-SET-ber-open.sh|check-SET-open-type.sh|check-explicit-enum-tags.sh|check-strict-mode.sh' || true)
+          if [ -n "$unexpected" ]; then
+            echo "Unexpected smoke failures under -fno-ctx-members:" >&2
+            echo "$unexpected" >&2
+            exit 1
+          fi
+        fi
         make -j"$(nproc)" -C tests/tests-c-compiler check TESTS='check-src/check-610.-fno-ctx-members.c'
         make -j"$(nproc)" -C tests/ioc-v2x check
         make -j"$(nproc)" -C tests/ieee1609-ioc check
@@ -124,16 +144,20 @@ jobs:
       # schema under the flag and reports the runtime pass rate.
       continue-on-error: true
       timeout-minutes: 70
-      run: make -j"$(nproc)" -C tests/tests-c-compiler check
+      run: make -j"$(nproc)" -C tests/tests-c-compiler check || true
 
     - name: Summarize the informational run
       if: always()
       continue-on-error: true
       run: |
-        log=tests/tests-c-compiler/test-suite.log
-        if [ -f "$log" ]; then
-          grep -E '^# +(TOTAL|PASS|FAIL|ERROR|SKIP|XFAIL|XPASS):' "$log" || true
-        fi
+        for log in tests/tests-asn1c-smoke/test-suite.log tests/tests-c-compiler/test-suite.log; do
+          if [ -f "$log" ]; then
+            echo "::group::${log}"
+            grep -E '^# +(TOTAL|PASS|FAIL|ERROR|SKIP|XFAIL|XPASS):' "$log" || true
+            grep -E '^(FAIL|ERROR):' "$log" || true
+            echo "::endgroup::"
+          fi
+        done
 
     - name: test PKIX1 example - generate codecs and test all supported formats
       run: |
@@ -255,7 +279,20 @@ jobs:
         fi
         grep -q 'ASN_CTX_OFFSET_EXTERNAL' "$probe/Probe.c"
         grep -q 'ASN1C_NO_CTX_MEMBERS' "$probe/asn_config.h"
-        make -j"$(nproc)" -C tests/tests-asn1c-smoke check
+        rc=0
+        make -j"$(nproc)" -C tests/tests-asn1c-smoke check || rc=$?
+        log=tests/tests-asn1c-smoke/test-suite.log
+        if [ "$rc" -ne 0 ]; then
+          test -f "$log" || { echo "smoke harness failed without test-suite.log" >&2; exit 1; }
+          unexpected=$(grep -E '^(FAIL|ERROR):' "$log" \
+            | sed -E 's/^(FAIL|ERROR): ([^ ]+).*/\2/' | sort -u \
+            | grep -vxE 'check-encoding-instructions.sh|check-JER-open-type.sh|check-SET-ber-open.sh|check-SET-open-type.sh|check-explicit-enum-tags.sh|check-strict-mode.sh' || true)
+          if [ -n "$unexpected" ]; then
+            echo "Unexpected smoke failures under -fno-ctx-members:" >&2
+            echo "$unexpected" >&2
+            exit 1
+          fi
+        fi
         make -j"$(nproc)" -C tests/tests-c-compiler check TESTS='check-src/check-610.-fno-ctx-members.c'
 
     - name: ccache statistics
@@ -353,7 +390,23 @@ jobs:
     - name: make check (suites that support -fno-ctx-members)
       timeout-minutes: 70
       run: |
-        make -j"$(nproc)" -C tests/tests-asn1c-smoke check
+        # Six smoke scripts embed plain-entry-point checkers that RC_FAIL by
+        # design under -fno-ctx-members; they are tolerated as expected FAILs
+        # here, and any other smoke failure fails this step.
+        rc=0
+        make -j"$(nproc)" -C tests/tests-asn1c-smoke check || rc=$?
+        log=tests/tests-asn1c-smoke/test-suite.log
+        if [ "$rc" -ne 0 ]; then
+          test -f "$log" || { echo "smoke harness failed without test-suite.log" >&2; exit 1; }
+          unexpected=$(grep -E '^(FAIL|ERROR):' "$log" \
+            | sed -E 's/^(FAIL|ERROR): ([^ ]+).*/\2/' | sort -u \
+            | grep -vxE 'check-encoding-instructions.sh|check-JER-open-type.sh|check-SET-ber-open.sh|check-SET-open-type.sh|check-explicit-enum-tags.sh|check-strict-mode.sh' || true)
+          if [ -n "$unexpected" ]; then
+            echo "Unexpected smoke failures under -fno-ctx-members:" >&2
+            echo "$unexpected" >&2
+            exit 1
+          fi
+        fi
         make -j"$(nproc)" -C tests/tests-c-compiler check TESTS='check-src/check-610.-fno-ctx-members.c'
         make -j"$(nproc)" -C tests/ioc-v2x check
         make -j"$(nproc)" -C tests/ieee1609-ioc check
