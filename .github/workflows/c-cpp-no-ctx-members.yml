@@ -27,8 +27,9 @@ concurrency:
 #    type, check-explicit-enum-tags, check-strict-mode) embed checkers that
 #    decode through the plain entry points on constructed/open types, which
 #    deliberately return RC_FAIL on -fno-ctx-members code (README section
-#    "External decode context"); they are tolerated as expected FAILs in
-#    the smoke run, and any other smoke failure fails the job.  The actual
+#    "External decode context"); they are marked XFAIL_TESTS in the smoke
+#    run (expected to fail; an XPASS also fails the job, signalling the
+#    script became mode-compatible).  The actual
 #    flag-mode coverage for those six behaviors is provided by the additive
 #    check-*.-fno-ctx-members.sh variants in tests/tests-asn1c-smoke, which
 #    generate with -fno-ctx-members and decode via the *_decode_ctx() entry
@@ -120,22 +121,12 @@ jobs:
       timeout-minutes: 60
       run: |
         # Six smoke scripts embed plain-entry-point checkers that RC_FAIL by
-        # design under -fno-ctx-members; they are tolerated as expected FAILs
-        # here, and any other smoke failure fails this step.
-        rc=0
-        make -j"$(nproc)" -C tests/tests-asn1c-smoke check || rc=$?
-        log=tests/tests-asn1c-smoke/test-suite.log
-        if [ "$rc" -ne 0 ]; then
-          test -f "$log" || { echo "smoke harness failed without test-suite.log" >&2; exit 1; }
-          unexpected=$(grep -E '^(FAIL|ERROR):' "$log" \
-            | sed -E 's/^(FAIL|ERROR): ([^ ]+).*/\2/' | sort -u \
-            | grep -vxE 'check-encoding-instructions.sh|check-JER-open-type.sh|check-SET-ber-open.sh|check-SET-open-type.sh|check-explicit-enum-tags.sh|check-strict-mode.sh' || true)
-          if [ -n "$unexpected" ]; then
-            echo "Unexpected smoke failures under -fno-ctx-members:" >&2
-            echo "$unexpected" >&2
-            exit 1
-          fi
-        fi
+        # design under -fno-ctx-members; mark them XFAIL_TESTS so the run is
+        # green only while exactly those fail (an XPASS also fails the step,
+        # signalling the script became mode-compatible and should be dropped
+        # from the list).
+        make -j"$(nproc)" -C tests/tests-asn1c-smoke check \
+          XFAIL_TESTS='check-encoding-instructions.sh check-JER-open-type.sh check-SET-ber-open.sh check-SET-open-type.sh check-explicit-enum-tags.sh check-strict-mode.sh'
         make -j"$(nproc)" -C tests/tests-c-compiler check TESTS='check-src/check-610.-fno-ctx-members.c'
         make -j"$(nproc)" -C tests/ioc-v2x check
         make -j"$(nproc)" -C tests/ieee1609-ioc check
@@ -158,7 +149,7 @@ jobs:
           if [ -f "$log" ]; then
             echo "::group::${log}"
             grep -E '^# +(TOTAL|PASS|FAIL|ERROR|SKIP|XFAIL|XPASS):' "$log" || true
-            grep -E '^(FAIL|ERROR):' "$log" || true
+            grep -E '^(FAIL|ERROR|XFAIL|XPASS): [^ ]+\.(sh|c)$' "$log" || true
             echo "::endgroup::"
           fi
         done
@@ -283,20 +274,8 @@ jobs:
         fi
         grep -q 'ASN_CTX_OFFSET_EXTERNAL' "$probe/Probe.c"
         grep -q 'ASN1C_NO_CTX_MEMBERS' "$probe/asn_config.h"
-        rc=0
-        make -j"$(nproc)" -C tests/tests-asn1c-smoke check || rc=$?
-        log=tests/tests-asn1c-smoke/test-suite.log
-        if [ "$rc" -ne 0 ]; then
-          test -f "$log" || { echo "smoke harness failed without test-suite.log" >&2; exit 1; }
-          unexpected=$(grep -E '^(FAIL|ERROR):' "$log" \
-            | sed -E 's/^(FAIL|ERROR): ([^ ]+).*/\2/' | sort -u \
-            | grep -vxE 'check-encoding-instructions.sh|check-JER-open-type.sh|check-SET-ber-open.sh|check-SET-open-type.sh|check-explicit-enum-tags.sh|check-strict-mode.sh' || true)
-          if [ -n "$unexpected" ]; then
-            echo "Unexpected smoke failures under -fno-ctx-members:" >&2
-            echo "$unexpected" >&2
-            exit 1
-          fi
-        fi
+        make -j"$(nproc)" -C tests/tests-asn1c-smoke check \
+          XFAIL_TESTS='check-encoding-instructions.sh check-JER-open-type.sh check-SET-ber-open.sh check-SET-open-type.sh check-explicit-enum-tags.sh check-strict-mode.sh'
         make -j"$(nproc)" -C tests/tests-c-compiler check TESTS='check-src/check-610.-fno-ctx-members.c'
 
     - name: ccache statistics
@@ -395,22 +374,12 @@ jobs:
       timeout-minutes: 70
       run: |
         # Six smoke scripts embed plain-entry-point checkers that RC_FAIL by
-        # design under -fno-ctx-members; they are tolerated as expected FAILs
-        # here, and any other smoke failure fails this step.
-        rc=0
-        make -j"$(nproc)" -C tests/tests-asn1c-smoke check || rc=$?
-        log=tests/tests-asn1c-smoke/test-suite.log
-        if [ "$rc" -ne 0 ]; then
-          test -f "$log" || { echo "smoke harness failed without test-suite.log" >&2; exit 1; }
-          unexpected=$(grep -E '^(FAIL|ERROR):' "$log" \
-            | sed -E 's/^(FAIL|ERROR): ([^ ]+).*/\2/' | sort -u \
-            | grep -vxE 'check-encoding-instructions.sh|check-JER-open-type.sh|check-SET-ber-open.sh|check-SET-open-type.sh|check-explicit-enum-tags.sh|check-strict-mode.sh' || true)
-          if [ -n "$unexpected" ]; then
-            echo "Unexpected smoke failures under -fno-ctx-members:" >&2
-            echo "$unexpected" >&2
-            exit 1
-          fi
-        fi
+        # design under -fno-ctx-members; mark them XFAIL_TESTS so the run is
+        # green only while exactly those fail (an XPASS also fails the step,
+        # signalling the script became mode-compatible and should be dropped
+        # from the list).
+        make -j"$(nproc)" -C tests/tests-asn1c-smoke check \
+          XFAIL_TESTS='check-encoding-instructions.sh check-JER-open-type.sh check-SET-ber-open.sh check-SET-open-type.sh check-explicit-enum-tags.sh check-strict-mode.sh'
         make -j"$(nproc)" -C tests/tests-c-compiler check TESTS='check-src/check-610.-fno-ctx-members.c'
         make -j"$(nproc)" -C tests/ioc-v2x check
         make -j"$(nproc)" -C tests/ieee1609-ioc check
