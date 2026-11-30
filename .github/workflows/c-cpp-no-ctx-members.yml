@@ -1,0 +1,401 @@
+name: C/C++ CI (-fno-ctx-members)
+
+on: workflow_dispatch
+
+# Cancel superseded runs of the same branch/PR instead of letting them
+# pile up and exhaust runner time.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+# Strategy:
+#  * Mirrors c-cpp.yml, but every asn1c code generation runs with
+#    -fno-ctx-members (issue #15, external decode context).  After `make`,
+#    the built compiler is wrapped: asn1c/asn1c becomes a shim that execs
+#    asn1c.real with -fno-ctx-members prepended.  All test harnesses invoke
+#    the absolute $builddir/asn1c/asn1c path, so the flag applies to every
+#    generated project (check-assembly.sh, smoke scripts, randomized driver,
+#    ioc/f1ap regression scripts, and the PKIX1 example via
+#    examples/sample.makefile.regen) without touching any test script.
+#  * Strict steps (the job fails if they fail): the smoke suite, the
+#    converter-example based regression suites (ioc-v2x, ieee1609-ioc,
+#    f1ap-regression), the dedicated runtime regression
+#    check-610.-fno-ctx-members.c, and the PKIX1 example.  converter-example
+#    decodes through the *_decode_ctx entry points, so it works unchanged
+#    with -fno-ctx-members code.
+#  * Informational step (continue-on-error): the full tests-c-compiler
+#    suite.  Its check programs use the plain entry points, which
+#    deliberately return RC_FAIL on -fno-ctx-members code (README section
+#    "External decode context"), so runtime failures are expected there;
+#    generation, compilation and linking of every schema under the flag is
+#    still exercised.
+#  * Skipped on purpose:
+#      - tests-asn1c-compiler check-parsing.sh: golden -P output differs by
+#        design under the flag (the flag has its own golden,
+#        610-ext-ctx-ber-OK.asn1.+-fno-ctx-members, already exercised by
+#        c-cpp.yml); several other scripts there grep generated text or
+#        plain-decode, so they are mode-specific too.
+#      - tests-skeletons: default-mode only (its unit tests call the plain
+#        entry points on the fixed string types).
+#      - tests-randomized: its round-trip driver decodes via the plain
+#        asn_decode() dispatcher, which RC_FAILs on sentinel types.
+#      - tests-rust-compiler: the flag is rejected as rust-incompatible.
+#      - full `make distcheck`: it re-runs the default-mode golden suite
+#        inside the tarball; the dist job below instead builds the tarball
+#        VPATH-style and runs the no-ctx suites against it.
+
+jobs:
+  build-and-check:
+    permissions:
+      contents: read
+      pull-requests: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    steps:
+    - uses: actions/checkout@v5
+
+    - name: Set up ccache
+      run: |
+        sudo apt-get update -qq
+        sudo apt-get install -y -qq ccache
+        mkdir -p "$HOME/ccache-bin"
+        for c in cc c++ gcc g++; do
+          ln -sf "$(command -v ccache)" "$HOME/ccache-bin/$c"
+        done
+        echo "$HOME/ccache-bin" >> "$GITHUB_PATH"
+        {
+          echo "CCACHE_DIR=$HOME/.ccache"
+          echo "CCACHE_BASEDIR=$GITHUB_WORKSPACE"
+          echo "CCACHE_NOHASHDIR=true"
+          echo "CCACHE_MAXSIZE=800M"
+        } >> "$GITHUB_ENV"
+
+    - name: Restore ccache
+      uses: actions/cache@v5
+      with:
+        path: ~/.ccache
+        key: ccache-gcc-noctx-check-${{ github.sha }}
+        restore-keys: |
+          ccache-gcc-noctx-check-
+          ccache-gcc-
+
+    - name: preconf
+      run: autoreconf -ivf
+
+    - name: configure
+      run: ./configure --disable-test-fuzzer
+
+    - name: make
+      run: make -j"$(nproc)"
+
+    - name: Wrap asn1c to inject -fno-ctx-members into every invocation
+      run: |
+        mv asn1c/asn1c asn1c/asn1c.real
+        printf '#!/bin/sh\nexec "$(dirname "$0")/asn1c.real" -fno-ctx-members "$@"\n' > asn1c/asn1c
+        chmod +x asn1c/asn1c
+
+    - name: Sanity-check -fno-ctx-members code generation
+      run: |
+        root="$(pwd)"
+        probe=$(mktemp -d)
+        printf 'Probe DEFINITIONS ::= BEGIN\nProbe ::= SEQUENCE { id INTEGER, name UTF8String OPTIONAL }\nEND\n' > "$probe/probe.asn1"
+        (cd "$probe" && "$root/asn1c/asn1c" -S "$root/skeletons" -flink-skeletons probe.asn1)
+        if grep -q '_asn_ctx' "$probe/Probe.h"; then
+          echo "FAIL: _asn_ctx still present in generated Probe.h" >&2
+          exit 1
+        fi
+        grep -q 'ASN_CTX_OFFSET_EXTERNAL' "$probe/Probe.c"
+        grep -q 'ASN1C_NO_CTX_MEMBERS' "$probe/asn_config.h"
+        echo "OK: no _asn_ctx member, sentinel ctx_offset, ASN1C_NO_CTX_MEMBERS defined"
+
+    - name: make check (suites that support -fno-ctx-members)
+      timeout-minutes: 60
+      run: |
+        make -j"$(nproc)" -C tests/tests-asn1c-smoke check
+        make -j"$(nproc)" -C tests/tests-c-compiler check TESTS='check-src/check-610.-fno-ctx-members.c'
+        make -j"$(nproc)" -C tests/ioc-v2x check
+        make -j"$(nproc)" -C tests/ieee1609-ioc check
+        make -j"$(nproc)" -C tests/f1ap-regression check
+
+    - name: tests-c-compiler full suite under -fno-ctx-members (informational)
+      # Plain entry points RC_FAIL by design on -fno-ctx-members code, so
+      # runtime failures of the plain-decoding check programs are expected
+      # here; this step validates generation + compile + link of every
+      # schema under the flag and reports the runtime pass rate.
+      continue-on-error: true
+      timeout-minutes: 70
+      run: make -j"$(nproc)" -C tests/tests-c-compiler check
+
+    - name: Summarize the informational run
+      if: always()
+      continue-on-error: true
+      run: |
+        log=tests/tests-c-compiler/test-suite.log
+        if [ -f "$log" ]; then
+          grep -E '^# +(TOTAL|PASS|FAIL|ERROR|SKIP|XFAIL|XPASS):' "$log" || true
+        fi
+
+    - name: test PKIX1 example - generate codecs and test all supported formats
+      run: |
+        cd examples/sample.source.PKIX1
+        # The wrapped asn1c injects -fno-ctx-members into sample.makefile.regen.
+        # Generate C codecs from PKIX1 ASN.1 schemas for all supported encoding formats:
+        # BER/DER, XER, OER, PER/UPER, APER, JER, CBOR
+        make regen-makefile
+        # Build the x509dump tool (compiles all generated codecs)
+        make -j"$(nproc)" x509dump
+        # Run full roundtrip tests for all formats with sample files:
+        # BER, XER, OER (COER), UPER, APER are all verified with encode/decode roundtrips
+        # and fault injection tests.  The sample-Certificate-1.{coer,per,aper} files
+        # activate the corresponding check-oer, check-per, check-aper targets.
+        make check
+        # Test CBOR encoding/decoding roundtrip
+        ./x509dump -p Certificate -iber -ocbor sample-Certificate-1.der > /tmp/cert-1.cbor
+        test -s /tmp/cert-1.cbor
+        ./x509dump -p Certificate -icbor -oxer /tmp/cert-1.cbor > /tmp/cert-1-cbor-xer.xml
+        ./x509dump -p Certificate -iber  -oxer sample-Certificate-1.der > /tmp/cert-1-ber-xer.xml
+        diff /tmp/cert-1-ber-xer.xml /tmp/cert-1-cbor-xer.xml
+        # Test JER encoding (JER decode of PKIX is not supported due to ANY open types)
+        ./x509dump -p Certificate -iber -ojer sample-Certificate-1.der > /tmp/cert-1.jer
+        test -s /tmp/cert-1.jer
+        echo "PKIX1 codec test passed: BER, XER, OER, UPER, APER, CBOR, JER(encode-only) verified"
+
+    - name: ccache statistics
+      if: always()
+      run: ccache -s
+
+    - name: Print failing test logs to console
+      if: failure()
+      run: |
+        # Automake's test-suite.log embeds the full per-test log of every
+        # failed test.  Print them so failure details are readable directly
+        # in the CI console, without downloading the artifact.
+        find . -name 'test-suite.log' 2>/dev/null | while read -r f; do
+          if grep -q -E '^# +(FAIL|ERROR): +[1-9]' "$f"; then
+            echo "::group::${f}"
+            cat "$f"
+            echo "::endgroup::"
+          fi
+        done
+
+    - name: Upload test logs on failure
+      if: failure()
+      uses: actions/upload-artifact@v6
+      with:
+        name: noctx-check-test-logs
+        if-no-files-found: ignore
+        path: |
+          config.log
+          tests/**/test-suite.log
+          tests/**/*.log
+
+  dist-no-ctx-members:
+    permissions:
+      contents: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+    - uses: actions/checkout@v5
+
+    - name: Set up ccache
+      run: |
+        sudo apt-get update -qq
+        sudo apt-get install -y -qq ccache
+        mkdir -p "$HOME/ccache-bin"
+        for c in cc c++ gcc g++; do
+          ln -sf "$(command -v ccache)" "$HOME/ccache-bin/$c"
+        done
+        echo "$HOME/ccache-bin" >> "$GITHUB_PATH"
+        {
+          echo "CCACHE_DIR=$HOME/.ccache"
+          echo "CCACHE_BASEDIR=$GITHUB_WORKSPACE"
+          echo "CCACHE_NOHASHDIR=true"
+          echo "CCACHE_MAXSIZE=800M"
+        } >> "$GITHUB_ENV"
+
+    - name: Restore ccache
+      uses: actions/cache@v5
+      with:
+        path: ~/.ccache
+        key: ccache-gcc-noctx-dist-${{ github.sha }}
+        restore-keys: |
+          ccache-gcc-noctx-dist-
+          ccache-gcc-
+
+    - name: preconf
+      run: autoreconf -ivf
+
+    - name: configure
+      run: ./configure --disable-test-fuzzer
+
+    - name: make dist and VPATH build with -fno-ctx-members
+      # distcheck proper is not usable here: it re-runs the default-mode
+      # golden suites inside the tarball.  Instead, build the distribution
+      # tarball, unpack it, and run the no-ctx-capable suites in a VPATH
+      # build of the tarball.
+      run: |
+        make -j"$(nproc)" dist
+        dist_tarball=$(ls asn1c-*.tar.gz | head -n1)
+        rm -rf _dist && mkdir _dist
+        tar -xzf "$dist_tarball" -C _dist --strip-components=1
+        mkdir _dist/_build
+        cd _dist/_build
+        ../configure --disable-test-fuzzer
+        make -j"$(nproc)"
+        mv asn1c/asn1c asn1c/asn1c.real
+        printf '#!/bin/sh\nexec "$(dirname "$0")/asn1c.real" -fno-ctx-members "$@"\n' > asn1c/asn1c
+        chmod +x asn1c/asn1c
+        root="$(pwd)"
+        probe=$(mktemp -d)
+        printf 'Probe DEFINITIONS ::= BEGIN\nProbe ::= SEQUENCE { id INTEGER, name UTF8String OPTIONAL }\nEND\n' > "$probe/probe.asn1"
+        (cd "$probe" && "$root/asn1c/asn1c" -S "$root/../skeletons" -flink-skeletons probe.asn1)
+        if grep -q '_asn_ctx' "$probe/Probe.h"; then
+          echo "FAIL: _asn_ctx still present in generated Probe.h" >&2
+          exit 1
+        fi
+        grep -q 'ASN_CTX_OFFSET_EXTERNAL' "$probe/Probe.c"
+        grep -q 'ASN1C_NO_CTX_MEMBERS' "$probe/asn_config.h"
+        make -j"$(nproc)" -C tests/tests-asn1c-smoke check
+        make -j"$(nproc)" -C tests/tests-c-compiler check TESTS='check-src/check-610.-fno-ctx-members.c'
+
+    - name: ccache statistics
+      if: always()
+      run: ccache -s
+
+    - name: Print failing test logs to console
+      if: failure()
+      run: |
+        find . -name 'test-suite.log' 2>/dev/null | while read -r f; do
+          if grep -q -E '^# +(FAIL|ERROR): +[1-9]' "$f"; then
+            echo "::group::${f}"
+            cat "$f"
+            echo "::endgroup::"
+          fi
+        done
+
+    - name: Upload test logs on failure
+      if: failure()
+      uses: actions/upload-artifact@v6
+      with:
+        name: noctx-dist-test-logs
+        if-no-files-found: ignore
+        path: |
+          config.log
+          _dist/_build/config.log
+          _dist/_build/tests/**/test-suite.log
+          _dist/_build/tests/**/*.log
+
+  clang-sanitizers:
+    permissions:
+      contents: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 100
+    steps:
+    - uses: actions/checkout@v5
+
+    - name: Set up ccache and clang
+      run: |
+        sudo apt-get update -qq
+        sudo apt-get install -y -qq ccache clang
+        mkdir -p "$HOME/ccache-bin"
+        for c in cc c++ gcc g++ clang clang++; do
+          ln -sf "$(command -v ccache)" "$HOME/ccache-bin/$c"
+        done
+        echo "$HOME/ccache-bin" >> "$GITHUB_PATH"
+        {
+          echo "CCACHE_DIR=$HOME/.ccache"
+          echo "CCACHE_BASEDIR=$GITHUB_WORKSPACE"
+          echo "CCACHE_NOHASHDIR=true"
+          echo "CCACHE_MAXSIZE=800M"
+        } >> "$GITHUB_ENV"
+
+    - name: Restore ccache
+      uses: actions/cache@v5
+      with:
+        path: ~/.ccache
+        key: ccache-clang-noctx-check-${{ github.sha }}
+        restore-keys: |
+          ccache-clang-noctx-check-
+          ccache-clang-
+
+    - name: preconf
+      run: autoreconf -ivf
+
+    - name: configure
+      # clang enables additional UBSan checks the gcc job cannot:
+      # -fsanitize=nullability and -fsanitize=unsigned-integer-overflow
+      # (auto-detected by configure), on top of ASan/UBSan.
+      run: ./configure --disable-test-fuzzer CC=clang CXX=clang++
+
+    - name: make
+      run: make -j"$(nproc)"
+
+    - name: Wrap asn1c to inject -fno-ctx-members into every invocation
+      run: |
+        mv asn1c/asn1c asn1c/asn1c.real
+        printf '#!/bin/sh\nexec "$(dirname "$0")/asn1c.real" -fno-ctx-members "$@"\n' > asn1c/asn1c
+        chmod +x asn1c/asn1c
+
+    - name: Sanity-check -fno-ctx-members code generation
+      run: |
+        root="$(pwd)"
+        probe=$(mktemp -d)
+        printf 'Probe DEFINITIONS ::= BEGIN\nProbe ::= SEQUENCE { id INTEGER, name UTF8String OPTIONAL }\nEND\n' > "$probe/probe.asn1"
+        (cd "$probe" && "$root/asn1c/asn1c" -S "$root/skeletons" -flink-skeletons probe.asn1)
+        if grep -q '_asn_ctx' "$probe/Probe.h"; then
+          echo "FAIL: _asn_ctx still present in generated Probe.h" >&2
+          exit 1
+        fi
+        grep -q 'ASN_CTX_OFFSET_EXTERNAL' "$probe/Probe.c"
+        grep -q 'ASN1C_NO_CTX_MEMBERS' "$probe/asn_config.h"
+        echo "OK: no _asn_ctx member, sentinel ctx_offset, ASN1C_NO_CTX_MEMBERS defined"
+
+    - name: make check (suites that support -fno-ctx-members)
+      timeout-minutes: 70
+      run: |
+        make -j"$(nproc)" -C tests/tests-asn1c-smoke check
+        make -j"$(nproc)" -C tests/tests-c-compiler check TESTS='check-src/check-610.-fno-ctx-members.c'
+        make -j"$(nproc)" -C tests/ioc-v2x check
+        make -j"$(nproc)" -C tests/ieee1609-ioc check
+        make -j"$(nproc)" -C tests/f1ap-regression check
+
+    - name: test PKIX1 example - generate codecs and test all supported formats
+      run: |
+        cd examples/sample.source.PKIX1
+        make regen-makefile
+        make -j"$(nproc)" x509dump
+        make check
+        ./x509dump -p Certificate -iber -ocbor sample-Certificate-1.der > /tmp/cert-1.cbor
+        test -s /tmp/cert-1.cbor
+        ./x509dump -p Certificate -icbor -oxer /tmp/cert-1.cbor > /tmp/cert-1-cbor-xer.xml
+        ./x509dump -p Certificate -iber  -oxer sample-Certificate-1.der > /tmp/cert-1-ber-xer.xml
+        diff /tmp/cert-1-ber-xer.xml /tmp/cert-1-cbor-xer.xml
+        ./x509dump -p Certificate -iber -ojer sample-Certificate-1.der > /tmp/cert-1.jer
+        test -s /tmp/cert-1.jer
+        echo "PKIX1 codec test passed: BER, XER, OER, UPER, APER, CBOR, JER(encode-only) verified"
+
+    - name: ccache statistics
+      if: always()
+      run: ccache -s
+
+    - name: Print failing test logs to console
+      if: failure()
+      run: |
+        find . -name 'test-suite.log' 2>/dev/null | while read -r f; do
+          if grep -q -E '^# +(FAIL|ERROR): +[1-9]' "$f"; then
+            echo "::group::${f}"
+            cat "$f"
+            echo "::endgroup::"
+          fi
+        done
+
+    - name: Upload test logs on failure
+      if: failure()
+      uses: actions/upload-artifact@v6
+      with:
+        name: noctx-clang-check-test-logs
+        if-no-files-found: ignore
+        path: |
+          config.log
+          tests/**/test-suite.log
+          tests/**/*.log
