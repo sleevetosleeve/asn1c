@@ -1,0 +1,184 @@
+/*
+ * Link-time wrappers for -fno-ctx-members test runs (issue #15).
+ *
+ * Two kinds of calls escape the compile-time compatibility layer
+ * (tests/no-ctx-compat.h) and are intercepted here with -Wl,--wrap=<symbol>:
+ *
+ *  1. asn_get_struct_ctx() / asn_get_struct_ctx_stack(): every decoder
+ *     resolves its per-structure parsing context through these.  When the
+ *     generated code uses the ASN_CTX_OFFSET_EXTERNAL sentinel and the
+ *     caller passed no arena (e.g. a type-specific entry point called with
+ *     ctx=0, such as ANY_decode_ber(0, ...) or td->op->ber_decoder(0, ...)),
+ *     the real function returns 0 and the decoder fails with RC_FAIL.
+ *     The wrappers substitute the shared test arena in exactly those cases.
+ *
+ *  2. Type-specific OCTET STRING XER/JER decoders taken as function
+ *     pointers and called with ctx=0 by some tests-skeletons tests.
+ *
+ * All wrappers are inert unless asn1c_noctx_wrap_fallback is set.  It is
+ * set at load time by a constructor in no-ctx-compat.h, so only binaries
+ * whose test sources use the compat layer get the fallback; the dedicated
+ * check-610.-fno-ctx-members.c contract test (compiled without the compat
+ * header) keeps observing plain entry points failing with RC_FAIL.
+ *
+ * Build (see c-cpp-no-ctx-members.yml):
+ *   cc -c tests/no-ctx-wrap.c -o tests/no-ctx-wrap.o \
+ *       -I skeletons -DASN1C_NO_CTX_MEMBERS
+ * and link tests with:
+ *   tests/no-ctx-wrap.o -Wl,--wrap=<each symbol below>
+ */
+#include <string.h>
+#include <asn_application.h>
+#include <asn_internal.h>
+#include <xer_decoder.h>
+#include <jer_decoder.h>
+#include <constr_TYPE.h>
+
+/* The shared arena (also defined weak in no-ctx-compat.h; the strong
+ * definition here wins if both are linked). */
+asn_struct_external_ctx_t asn1c_noctx_test_ext;
+
+/* Set to 1 by a constructor in no-ctx-compat.h (weak there). */
+int asn1c_noctx_wrap_fallback = 0;
+
+static asn_codec_ctx_t
+noctx_arena_ctx(const asn_codec_ctx_t *opt) {
+    asn_codec_ctx_t c;
+    if(opt) {
+        c = *opt;
+    } else {
+        memset(&c, 0, sizeof(c));
+        c.max_stack_size = ASN__DEFAULT_STACK_MAX;
+    }
+    c.ext_struct_ctx = &asn1c_noctx_test_ext;
+    return c;
+}
+
+/* Returns 1 when the caller supplied no arena of its own, i.e. this call
+ * must be served from the shared fallback arena (top-level test call).
+ * Internal skeleton-to-skeleton calls pass the arena-bearing ctx down. */
+static int
+noctx_needs_arena(const asn_codec_ctx_t *opt) {
+    return asn1c_noctx_wrap_fallback && (!opt || !opt->ext_struct_ctx);
+}
+
+/* Reset the shared arena before a fresh top-level decode (NULL target);
+ * keep it across RC_WMORE resumes (target already allocated). */
+#define NOCTX_WRAP_FRESH(p) \
+    do { if((p) && *(p) == 0) asn_struct_external_ctx_reset(&asn1c_noctx_test_ext); } while(0)
+
+extern asn_struct_ctx_t *__real_asn_get_struct_ctx(const asn_codec_ctx_t *, void *, unsigned, const void *);
+extern asn_struct_ctx_t *__real_asn_get_struct_ctx_stack(const asn_codec_ctx_t *, void *, unsigned, const void *);
+
+asn_struct_ctx_t *
+__wrap_asn_get_struct_ctx(const asn_codec_ctx_t *o, void *st, unsigned ctx_offset,
+                          const void *type_key) {
+    if(noctx_needs_arena(o) && ctx_offset == ASN_CTX_OFFSET_EXTERNAL && st) {
+        asn_codec_ctx_t c = noctx_arena_ctx(o);
+        return __real_asn_get_struct_ctx(&c, st, ctx_offset, type_key);
+    }
+    return __real_asn_get_struct_ctx(o, st, ctx_offset, type_key);
+}
+
+asn_struct_ctx_t *
+__wrap_asn_get_struct_ctx_stack(const asn_codec_ctx_t *o, void *st, unsigned ctx_offset,
+                                const void *type_key) {
+    if(noctx_needs_arena(o) && ctx_offset == ASN_CTX_OFFSET_EXTERNAL && st) {
+        asn_codec_ctx_t c = noctx_arena_ctx(o);
+        return __real_asn_get_struct_ctx_stack(&c, st, ctx_offset, type_key);
+    }
+    return __real_asn_get_struct_ctx_stack(o, st, ctx_offset, type_key);
+}
+
+extern asn_dec_rval_t __real_ANY_decode_jer(const asn_codec_ctx_t *, const asn_TYPE_descriptor_t *, const asn_jer_constraints_t *, void **, const void *, size_t);
+
+/* Mirror of ANY.c's static ANY_jer_string_complete(): the default-mode
+ * ANY_decode_jer() answers RC_WMORE for an unfinished JSON string before
+ * delegating to the parser, while the -fno-ctx-members path delegates
+ * directly.  The wrapper restores that pre-check (and the NULL-argument
+ * RC_FAIL) so chunked ANY JER input behaves exactly as in the normal job. */
+static int
+noctx_jer_string_complete(const void *input, size_t size) {
+    const uint8_t *bytes = (const uint8_t *)input;
+    size_t i = 0;
+    int escaped = 0;
+    while(i < size && (bytes[i] == ' ' || bytes[i] == '\t'
+                       || bytes[i] == '\r' || bytes[i] == '\n')) i++;
+    if(i == size) return 0;
+    if(bytes[i++] != '"') return 1;
+    for(; i < size; i++) {
+        if(!escaped && bytes[i] == '"') return 1;
+        if(!escaped && bytes[i] == '\\') escaped = 1;
+        else escaped = 0;
+    }
+    return 0;
+}
+
+asn_dec_rval_t
+__wrap_ANY_decode_jer(const asn_codec_ctx_t *o, const asn_TYPE_descriptor_t *t,
+                      const asn_jer_constraints_t *con, void **p,
+                      const void *b, size_t s) {
+    asn_dec_rval_t r;
+    if(!asn1c_noctx_wrap_fallback || (o && o->ext_struct_ctx))
+        return __real_ANY_decode_jer(o, t, con, p, b, s);
+    if(!t || !p || (!b && s)) {
+        r.code = RC_FAIL; r.consumed = 0;
+        return r;
+    }
+    if(!s || !noctx_jer_string_complete(b, s)) {
+        r.code = RC_WMORE; r.consumed = 0;
+        return r;
+    }
+    NOCTX_WRAP_FRESH(p);
+    {
+        asn_codec_ctx_t c = noctx_arena_ctx(o);
+        return __real_ANY_decode_jer(&c, t, con, p, b, s);
+    }
+}
+
+extern asn_dec_rval_t __real_OCTET_STRING_decode_xer_auto(const asn_codec_ctx_t *, const asn_TYPE_descriptor_t *, void **, const char *, const void *, size_t);
+extern asn_dec_rval_t __real_OCTET_STRING_decode_xer_base64(const asn_codec_ctx_t *, const asn_TYPE_descriptor_t *, void **, const char *, const void *, size_t);
+extern asn_dec_rval_t __real_OCTET_STRING_decode_xer_binary(const asn_codec_ctx_t *, const asn_TYPE_descriptor_t *, void **, const char *, const void *, size_t);
+extern asn_dec_rval_t __real_OCTET_STRING_decode_xer_hex(const asn_codec_ctx_t *, const asn_TYPE_descriptor_t *, void **, const char *, const void *, size_t);
+extern asn_dec_rval_t __real_OCTET_STRING_decode_xer_utf8(const asn_codec_ctx_t *, const asn_TYPE_descriptor_t *, void **, const char *, const void *, size_t);
+extern asn_dec_rval_t __real_OCTET_STRING_decode_jer_hex(const asn_codec_ctx_t *, const asn_TYPE_descriptor_t *, const asn_jer_constraints_t *, void **, const void *, size_t);
+extern asn_dec_rval_t __real_OCTET_STRING_decode_jer_utf8(const asn_codec_ctx_t *, const asn_TYPE_descriptor_t *, const asn_jer_constraints_t *, void **, const void *, size_t);
+
+#define NOCTX_XER_WRAP(name)                                                  \
+    asn_dec_rval_t __wrap_##name(const asn_codec_ctx_t *o,                    \
+                                 const asn_TYPE_descriptor_t *t, void **p,    \
+                                 const char *m, const void *b, size_t s) {    \
+        if(!asn1c_noctx_wrap_fallback)                                        \
+            return __real_##name(o, t, p, m, b, s);                           \
+        if(o && o->ext_struct_ctx)                                            \
+            return __real_##name(o, t, p, m, b, s);                           \
+        NOCTX_WRAP_FRESH(p);                                                  \
+        {                                                                     \
+            asn_codec_ctx_t c = noctx_arena_ctx(o);                           \
+            return __real_##name(&c, t, p, m, b, s);                          \
+        }                                                                     \
+    }
+
+#define NOCTX_JER_WRAP(name)                                                  \
+    asn_dec_rval_t __wrap_##name(const asn_codec_ctx_t *o,                    \
+                                 const asn_TYPE_descriptor_t *t,              \
+                                 const asn_jer_constraints_t *con,            \
+                                 void **p, const void *b, size_t s) {         \
+        if(!asn1c_noctx_wrap_fallback)                                        \
+            return __real_##name(o, t, con, p, b, s);                         \
+        if(o && o->ext_struct_ctx)                                            \
+            return __real_##name(o, t, con, p, b, s);                         \
+        NOCTX_WRAP_FRESH(p);                                                  \
+        {                                                                     \
+            asn_codec_ctx_t c = noctx_arena_ctx(o);                           \
+            return __real_##name(&c, t, con, p, b, s);                        \
+        }                                                                     \
+    }
+
+NOCTX_XER_WRAP(OCTET_STRING_decode_xer_auto)
+NOCTX_XER_WRAP(OCTET_STRING_decode_xer_base64)
+NOCTX_XER_WRAP(OCTET_STRING_decode_xer_binary)
+NOCTX_XER_WRAP(OCTET_STRING_decode_xer_hex)
+NOCTX_XER_WRAP(OCTET_STRING_decode_xer_utf8)
+NOCTX_JER_WRAP(OCTET_STRING_decode_jer_hex)
+NOCTX_JER_WRAP(OCTET_STRING_decode_jer_utf8)
