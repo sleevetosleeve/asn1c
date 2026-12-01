@@ -11,5 +11,5 @@ SUBDIRS = \
     ieee1609-ioc            \
     f1ap-regression  
 
-EXTRA_DIST = README no-ctx-compat.h no-ctx-cc no-ctx-wrap.c
+EXTRA_DIST = README no-ctx-compat.h no-ctx-cc no-ctx-wrap.c no-ctx-disarm.h
 
