@@ -40,8 +40,34 @@ asn_struct_external_ctx_t asn1c_noctx_test_ext;
 #endif
 #define NOCTX_EXT (&asn1c_noctx_test_ext)
 
-/* Reset before a fresh decode (NULL target); keep the arena across resumes. */
-#define NOCTX_FRESH(p) do { if((p) && *(p) == 0) asn_struct_external_ctx_reset(NOCTX_EXT); } while(0)
+/* Fresh-vs-resume tracking.  In default mode a fresh decode into reused
+ * caller-provided storage works because the caller's memset zeroes the embedded
+ * _asn_ctx; the external arena is keyed by the struct address instead, so the
+ * harness must reset it itself.  A decode into a non-NULL target is a resume
+ * only when it continues the pending RC_WMORE of the same target; anything
+ * else is fresh and resets the arena. */
+static void *noctx_wmore_st;
+static const void *noctx_wmore_key;
+
+#define NOCTX_FRESH(p, t) do {                                              \
+    if((p) && *(p) == 0) {                                                  \
+        asn_struct_external_ctx_reset(NOCTX_EXT);                           \
+    } else if((p) && *(p)) {                                                \
+        if(!((t) && (t)->specifics && *(p) == noctx_wmore_st                \
+             && (t)->specifics == noctx_wmore_key))                         \
+            asn_struct_external_ctx_reset(NOCTX_EXT);                       \
+    }                                                                       \
+} while(0)
+
+#define NOCTX_MARK(p, t, r) do {                                            \
+    if((r).code == RC_WMORE && (p) && *(p) && (t) && (t)->specifics) {      \
+        noctx_wmore_st = *(p);                                              \
+        noctx_wmore_key = (t)->specifics;                                   \
+    } else {                                                                \
+        noctx_wmore_st = 0;                                                 \
+        noctx_wmore_key = 0;                                                \
+    }                                                                       \
+} while(0)
 
 /* Stack codec context carrying the shared arena (mirrors what the
  * *_decode_ctx() entry points do with their stack copy). */
@@ -65,8 +91,10 @@ static inline asn_dec_rval_t
 noctx_ber(const asn_codec_ctx_t *o, const asn_TYPE_descriptor_t *t, void **p,
           const void *b, size_t s) {
     asn_codec_ctx_t c = noctx_codec_ctx(o);
-    NOCTX_FRESH(p);
-    return ber_decode(&c, t, p, b, s);
+    NOCTX_FRESH(p, t);
+    asn_dec_rval_t r = ber_decode(&c, t, p, b, s);
+    NOCTX_MARK(p, t, r);
+    return r;
 }
 #define ber_decode(...) noctx_ber(__VA_ARGS__)
 #endif
@@ -77,8 +105,10 @@ static inline asn_dec_rval_t
 noctx_cer(const asn_codec_ctx_t *o, const asn_TYPE_descriptor_t *t, void **p,
           const void *b, size_t s) {
     asn_codec_ctx_t c = noctx_codec_ctx(o);
-    NOCTX_FRESH(p);
-    return cer_decode(&c, t, p, b, s);
+    NOCTX_FRESH(p, t);
+    asn_dec_rval_t r = cer_decode(&c, t, p, b, s);
+    NOCTX_MARK(p, t, r);
+    return r;
 }
 #define cer_decode(...) noctx_cer(__VA_ARGS__)
 #endif
@@ -89,8 +119,10 @@ static inline asn_dec_rval_t
 noctx_xer(const asn_codec_ctx_t *o, const asn_TYPE_descriptor_t *t, void **p,
           const void *b, size_t s) {
     asn_codec_ctx_t c = noctx_codec_ctx(o);
-    NOCTX_FRESH(p);
-    return xer_decode(&c, t, p, b, s);
+    NOCTX_FRESH(p, t);
+    asn_dec_rval_t r = xer_decode(&c, t, p, b, s);
+    NOCTX_MARK(p, t, r);
+    return r;
 }
 #define xer_decode(...) noctx_xer(__VA_ARGS__)
 #endif
@@ -101,8 +133,10 @@ static inline asn_dec_rval_t
 noctx_jer(const asn_codec_ctx_t *o, const asn_TYPE_descriptor_t *t, void **p,
           const void *b, size_t s) {
     asn_codec_ctx_t c = noctx_codec_ctx(o);
-    NOCTX_FRESH(p);
-    return jer_decode(&c, t, p, b, s);
+    NOCTX_FRESH(p, t);
+    asn_dec_rval_t r = jer_decode(&c, t, p, b, s);
+    NOCTX_MARK(p, t, r);
+    return r;
 }
 #define jer_decode(...) noctx_jer(__VA_ARGS__)
 #endif
@@ -113,8 +147,10 @@ static inline asn_dec_rval_t
 noctx_oer(const asn_codec_ctx_t *o, const asn_TYPE_descriptor_t *t, void **p,
           const void *b, size_t s) {
     asn_codec_ctx_t c = noctx_codec_ctx(o);
-    NOCTX_FRESH(p);
-    return oer_decode(&c, t, p, b, s);
+    NOCTX_FRESH(p, t);
+    asn_dec_rval_t r = oer_decode(&c, t, p, b, s);
+    NOCTX_MARK(p, t, r);
+    return r;
 }
 #define oer_decode(...) noctx_oer(__VA_ARGS__)
 #endif
@@ -125,8 +161,10 @@ static inline asn_dec_rval_t
 noctx_cbor(const asn_codec_ctx_t *o, const asn_TYPE_descriptor_t *t, void **p,
            const void *b, size_t s) {
     asn_codec_ctx_t c = noctx_codec_ctx(o);
-    NOCTX_FRESH(p);
-    return cbor_decode(&c, t, p, b, s);
+    NOCTX_FRESH(p, t);
+    asn_dec_rval_t r = cbor_decode(&c, t, p, b, s);
+    NOCTX_MARK(p, t, r);
+    return r;
 }
 #define cbor_decode(...) noctx_cbor(__VA_ARGS__)
 #endif
@@ -135,8 +173,10 @@ static inline asn_dec_rval_t
 noctx_asn(const asn_codec_ctx_t *o, enum asn_transfer_syntax syn,
           const asn_TYPE_descriptor_t *t, void **p, const void *b, size_t s) {
     asn_codec_ctx_t c = noctx_codec_ctx(o);
-    NOCTX_FRESH(p);
-    return asn_decode(&c, syn, t, p, b, s);
+    NOCTX_FRESH(p, t);
+    asn_dec_rval_t r = asn_decode(&c, syn, t, p, b, s);
+    NOCTX_MARK(p, t, r);
+    return r;
 }
 #define asn_decode(...) noctx_asn(__VA_ARGS__)
 
@@ -146,16 +186,20 @@ static inline asn_dec_rval_t
 noctx_uper(const asn_codec_ctx_t *o, const asn_TYPE_descriptor_t *t, void **p,
            const void *b, size_t s, int sk, int un) {
     asn_codec_ctx_t c = noctx_codec_ctx(o);
-    NOCTX_FRESH(p);
-    return uper_decode(&c, t, p, b, s, sk, un);
+    NOCTX_FRESH(p, t);
+    asn_dec_rval_t r = uper_decode(&c, t, p, b, s, sk, un);
+    NOCTX_MARK(p, t, r);
+    return r;
 }
 #define uper_decode(...) noctx_uper(__VA_ARGS__)
 static inline asn_dec_rval_t
 noctx_uper_complete(const asn_codec_ctx_t *o, const asn_TYPE_descriptor_t *t,
                     void **p, const void *b, size_t s) {
     asn_codec_ctx_t c = noctx_codec_ctx(o);
-    NOCTX_FRESH(p);
-    return uper_decode_complete(&c, t, p, b, s);
+    NOCTX_FRESH(p, t);
+    asn_dec_rval_t r = uper_decode_complete(&c, t, p, b, s);
+    NOCTX_MARK(p, t, r);
+    return r;
 }
 #define uper_decode_complete(...) noctx_uper_complete(__VA_ARGS__)
 #endif
@@ -166,16 +210,20 @@ static inline asn_dec_rval_t
 noctx_aper(const asn_codec_ctx_t *o, const asn_TYPE_descriptor_t *t, void **p,
            const void *b, size_t s, int sk, int un) {
     asn_codec_ctx_t c = noctx_codec_ctx(o);
-    NOCTX_FRESH(p);
-    return aper_decode(&c, t, p, b, s, sk, un);
+    NOCTX_FRESH(p, t);
+    asn_dec_rval_t r = aper_decode(&c, t, p, b, s, sk, un);
+    NOCTX_MARK(p, t, r);
+    return r;
 }
 #define aper_decode(...) noctx_aper(__VA_ARGS__)
 static inline asn_dec_rval_t
 noctx_aper_complete(const asn_codec_ctx_t *o, const asn_TYPE_descriptor_t *t,
                     void **p, const void *b, size_t s) {
     asn_codec_ctx_t c = noctx_codec_ctx(o);
-    NOCTX_FRESH(p);
-    return aper_decode_complete(&c, t, p, b, s);
+    NOCTX_FRESH(p, t);
+    asn_dec_rval_t r = aper_decode_complete(&c, t, p, b, s);
+    NOCTX_MARK(p, t, r);
+    return r;
 }
 #define aper_decode_complete(...) noctx_aper_complete(__VA_ARGS__)
 #endif

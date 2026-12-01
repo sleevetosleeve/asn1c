@@ -75,11 +75,6 @@ noctx_needs_arena(const asn_codec_ctx_t *opt) {
     return asn1c_noctx_wrap_fallback && (!opt || !opt->ext_struct_ctx);
 }
 
-/* Reset the shared arena before a fresh top-level decode (NULL target);
- * keep it across RC_WMORE resumes (target already allocated). */
-#define NOCTX_WRAP_FRESH(p) \
-    do { if((p) && *(p) == 0) asn_struct_external_ctx_reset(&asn1c_noctx_test_ext); } while(0)
-
 NOCTX_WEAK extern asn_struct_ctx_t *__real_asn_get_struct_ctx(const asn_codec_ctx_t *, void *, unsigned, const void *);
 NOCTX_WEAK extern asn_struct_ctx_t *__real_asn_get_struct_ctx_stack(const asn_codec_ctx_t *, void *, unsigned, const void *);
 
@@ -103,7 +98,45 @@ __wrap_asn_get_struct_ctx_stack(const asn_codec_ctx_t *o, void *st, unsigned ctx
     return __real_asn_get_struct_ctx_stack(o, st, ctx_offset, type_key);
 }
 
+/* Fresh-vs-resume tracking (mirrors no-ctx-compat.h): a decode into a
+ * non-NULL target is a resume only when it continues the pending RC_WMORE of
+ * the same target; anything else is a fresh decode and resets the arena (in
+ * default mode the caller's memset zeroes the embedded _asn_ctx). */
+static void *noctx_wrap_wmore_st;
+static const void *noctx_wrap_wmore_key;
+
+#define NOCTX_WRAP_FRESH(p, t) \
+    do { \
+        if((p) && *(p) == 0) { \
+            asn_struct_external_ctx_reset(&asn1c_noctx_test_ext); \
+        } else if((p) && *(p)) { \
+            if(!((t) && (t)->specifics && *(p) == noctx_wrap_wmore_st \
+                 && (t)->specifics == noctx_wrap_wmore_key)) \
+                asn_struct_external_ctx_reset(&asn1c_noctx_test_ext); \
+        } \
+    } while(0)
+
+#define NOCTX_WRAP_MARK(p, t, r) \
+    do { \
+        if((r).code == RC_WMORE && (p) && *(p) && (t) && (t)->specifics) { \
+            noctx_wrap_wmore_st = *(p); \
+            noctx_wrap_wmore_key = (t)->specifics; \
+        } else { \
+            noctx_wrap_wmore_st = 0; \
+            noctx_wrap_wmore_key = 0; \
+        } \
+    } while(0)
+
+NOCTX_WEAK extern asn_struct_ctx_t *__real_asn_get_struct_ctx(const asn_codec_ctx_t *, void *, unsigned, const void *);
+NOCTX_WEAK extern asn_struct_ctx_t *__real_asn_get_struct_ctx_stack(const asn_codec_ctx_t *, void *, unsigned, const void *);
 NOCTX_WEAK extern asn_dec_rval_t __real_ANY_decode_jer(const asn_codec_ctx_t *, const asn_TYPE_descriptor_t *, const asn_jer_constraints_t *, void **, const void *, size_t);
+NOCTX_WEAK extern asn_dec_rval_t __real_OCTET_STRING_decode_xer_auto(const asn_codec_ctx_t *, const asn_TYPE_descriptor_t *, void **, const char *, const void *, size_t);
+NOCTX_WEAK extern asn_dec_rval_t __real_OCTET_STRING_decode_xer_base64(const asn_codec_ctx_t *, const asn_TYPE_descriptor_t *, void **, const char *, const void *, size_t);
+NOCTX_WEAK extern asn_dec_rval_t __real_OCTET_STRING_decode_xer_binary(const asn_codec_ctx_t *, const asn_TYPE_descriptor_t *, void **, const char *, const void *, size_t);
+NOCTX_WEAK extern asn_dec_rval_t __real_OCTET_STRING_decode_xer_hex(const asn_codec_ctx_t *, const asn_TYPE_descriptor_t *, void **, const char *, const void *, size_t);
+NOCTX_WEAK extern asn_dec_rval_t __real_OCTET_STRING_decode_xer_utf8(const asn_codec_ctx_t *, const asn_TYPE_descriptor_t *, void **, const char *, const void *, size_t);
+NOCTX_WEAK extern asn_dec_rval_t __real_OCTET_STRING_decode_jer_hex(const asn_codec_ctx_t *, const asn_TYPE_descriptor_t *, const asn_jer_constraints_t *, void **, const void *, size_t);
+NOCTX_WEAK extern asn_dec_rval_t __real_OCTET_STRING_decode_jer_utf8(const asn_codec_ctx_t *, const asn_TYPE_descriptor_t *, const asn_jer_constraints_t *, void **, const void *, size_t);
 
 /* Mirror of ANY.c's static ANY_jer_string_complete(): the default-mode
  * ANY_decode_jer() answers RC_WMORE for an unfinished JSON string before
@@ -142,20 +175,14 @@ __wrap_ANY_decode_jer(const asn_codec_ctx_t *o, const asn_TYPE_descriptor_t *t,
         r.code = RC_WMORE; r.consumed = 0;
         return r;
     }
-    NOCTX_WRAP_FRESH(p);
+    NOCTX_WRAP_FRESH(p, t);
     {
         asn_codec_ctx_t c = noctx_arena_ctx(o);
-        return __real_ANY_decode_jer(&c, t, con, p, b, s);
+        r = __real_ANY_decode_jer(&c, t, con, p, b, s);
+        NOCTX_WRAP_MARK(p, t, r);
+        return r;
     }
 }
-
-NOCTX_WEAK extern asn_dec_rval_t __real_OCTET_STRING_decode_xer_auto(const asn_codec_ctx_t *, const asn_TYPE_descriptor_t *, void **, const char *, const void *, size_t);
-NOCTX_WEAK extern asn_dec_rval_t __real_OCTET_STRING_decode_xer_base64(const asn_codec_ctx_t *, const asn_TYPE_descriptor_t *, void **, const char *, const void *, size_t);
-NOCTX_WEAK extern asn_dec_rval_t __real_OCTET_STRING_decode_xer_binary(const asn_codec_ctx_t *, const asn_TYPE_descriptor_t *, void **, const char *, const void *, size_t);
-NOCTX_WEAK extern asn_dec_rval_t __real_OCTET_STRING_decode_xer_hex(const asn_codec_ctx_t *, const asn_TYPE_descriptor_t *, void **, const char *, const void *, size_t);
-NOCTX_WEAK extern asn_dec_rval_t __real_OCTET_STRING_decode_xer_utf8(const asn_codec_ctx_t *, const asn_TYPE_descriptor_t *, void **, const char *, const void *, size_t);
-NOCTX_WEAK extern asn_dec_rval_t __real_OCTET_STRING_decode_jer_hex(const asn_codec_ctx_t *, const asn_TYPE_descriptor_t *, const asn_jer_constraints_t *, void **, const void *, size_t);
-NOCTX_WEAK extern asn_dec_rval_t __real_OCTET_STRING_decode_jer_utf8(const asn_codec_ctx_t *, const asn_TYPE_descriptor_t *, const asn_jer_constraints_t *, void **, const void *, size_t);
 
 #define NOCTX_XER_WRAP(name)                                                  \
     asn_dec_rval_t __wrap_##name(const asn_codec_ctx_t *o,                    \
@@ -165,10 +192,12 @@ NOCTX_WEAK extern asn_dec_rval_t __real_OCTET_STRING_decode_jer_utf8(const asn_c
             return __real_##name(o, t, p, m, b, s);                           \
         if(o && o->ext_struct_ctx)                                            \
             return __real_##name(o, t, p, m, b, s);                           \
-        NOCTX_WRAP_FRESH(p);                                                  \
+        NOCTX_WRAP_FRESH(p, t);                                                  \
         {                                                                     \
             asn_codec_ctx_t c = noctx_arena_ctx(o);                           \
-            return __real_##name(&c, t, p, m, b, s);                          \
+            asn_dec_rval_t r = __real_##name(&c, t, p, m, b, s);              \
+            NOCTX_WRAP_MARK(p, t, r);                                         \
+            return r;                                                         \
         }                                                                     \
     }
 
@@ -181,10 +210,12 @@ NOCTX_WEAK extern asn_dec_rval_t __real_OCTET_STRING_decode_jer_utf8(const asn_c
             return __real_##name(o, t, con, p, b, s);                         \
         if(o && o->ext_struct_ctx)                                            \
             return __real_##name(o, t, con, p, b, s);                         \
-        NOCTX_WRAP_FRESH(p);                                                  \
+        NOCTX_WRAP_FRESH(p, t);                                                  \
         {                                                                     \
             asn_codec_ctx_t c = noctx_arena_ctx(o);                           \
-            return __real_##name(&c, t, con, p, b, s);                        \
+            asn_dec_rval_t r = __real_##name(&c, t, con, p, b, s);            \
+            NOCTX_WRAP_MARK(p, t, r);                                         \
+            return r;                                                         \
         }                                                                     \
     }
 
