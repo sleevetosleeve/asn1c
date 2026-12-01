@@ -14,16 +14,18 @@
 # `#if XER_EMPTY_OPTIONALS_ENABLED` before any include, so in a normal build it
 # is never compiled (that macro is only defined by asn_internal.h); force-
 # including the compat header first would activate a body written against struct
-# fields that no longer exist.  check-ext-ctx.c is excluded as well: it is a
-# contract test for the external decode context and asserts the raw
-# asn_get_struct_ctx() sentinel behavior (returns 0 without an arena), which the
-# --wrap fallback in no-ctx-wrap.o (armed by the compat header's constructor)
-# would change.  Excluding both keeps their compilation and behavior identical
-# to the normal job.  Link-only invocations (no .c argument) pass through with
-# the macro.
+# fields that no longer exist.  The contract tests check-610.-fno-ctx-members.c
+# and check-ext-ctx.c get no compat header but are force-included with
+# no-ctx-disarm.h, so their binaries keep the plain-entry-point RC_FAIL /
+# asn_get_struct_ctx()==0 behavior even though no-ctx-wrap.o is linked.
+# Excluding these keeps their compilation and behavior identical to the normal
+# job.  Link-only invocations (no .c argument) pass through with the macro.
 set -u
 dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 compat="$dir/no-ctx-compat.h"
+disarm="$dir/no-ctx-disarm.h"
+# REAL_CC may be a command prefix, e.g. REAL_CC="ccache /usr/bin/cc" (used
+# unquoted below), so a cc/gcc shim earlier in PATH cannot recurse into us.
 real_cc=${REAL_CC:-cc}
 
 src=""
@@ -40,17 +42,24 @@ if [ -n "$src" ]; then
 $skellist
 converter-example.c
 pdu_collection.c
-check-610.-fno-ctx-members.c
 check-XER-empty-optionals.c
-check-ext-ctx.c
 " in
         *"
 $base
 "*)
-            exec "$real_cc" -DASN1C_NO_CTX_MEMBERS "$@"
+            exec $real_cc -DASN1C_NO_CTX_MEMBERS "$@"
             ;;
     esac
-    exec "$real_cc" -DASN1C_NO_CTX_MEMBERS -include "$compat" -DASN1C_NOCTX_COMPAT "$@"
+    case "$base" in
+        check-610.-fno-ctx-members.c|check-ext-ctx.c)
+            # Contract tests for the external decode context: keep the
+            # plain-entry-point RC_FAIL behavior by disarming the link-time
+            # fallback (strong 0 wins over the weak default 1 in
+            # no-ctx-wrap.o).
+            exec $real_cc -DASN1C_NO_CTX_MEMBERS -include "$disarm" "$@"
+            ;;
+    esac
+    exec $real_cc -DASN1C_NO_CTX_MEMBERS -include "$compat" -DASN1C_NOCTX_COMPAT "$@"
 fi
 
-exec "$real_cc" -DASN1C_NO_CTX_MEMBERS "$@"
+exec $real_cc -DASN1C_NO_CTX_MEMBERS "$@"

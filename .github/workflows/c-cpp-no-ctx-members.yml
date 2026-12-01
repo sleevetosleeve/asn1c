@@ -37,11 +37,16 @@ concurrency:
 #        points such as ANY_decode_ber(0, ...), td->op->ber_decoder(0, ...),
 #        or function-pointer calls) is served from the shared arena, and
 #        (b) wraps ANY_decode_jer and the OCTET STRING XER/JER decoders to
-#        restore the default-mode pre-checks/arena handling.  All wrappers
-#        stay inert unless a constructor in no-ctx-compat.h arms them, so
-#        the dedicated contract tests compiled without the compat header
-#        (check-610.-fno-ctx-members.c, check-ext-ctx.c) still observe plain
-#        entry points failing with RC_FAIL.
+#        restore the default-mode pre-checks/arena handling.  The wrappers
+#        are armed by a weak flag defaulting to 1 in no-ctx-wrap.o; the
+#        contract tests check-610.-fno-ctx-members.c and check-ext-ctx.c are
+#        compiled with -include no-ctx-disarm.h (strong 0), and all __real_*
+#        references are weak, so those binaries keep observing plain entry
+#        points failing with RC_FAIL and every binary links even when some
+#        codecs are disabled (-no-gen-XER etc.).
+#      - Test scripts that invoke a hardcoded `cc` (tests-rust-compiler C
+#        cross-checkers) are routed through the no-ctx wrapper via a PATH
+#        shim during the check steps.
 #  * Every test passes under the flag; nothing is skipped, XFAIL, or
 #    informational.  Two suites are inherently mode-specific and run with
 #    the flag applied only where their own references request it:
@@ -63,7 +68,7 @@ jobs:
       contents: read
       pull-requests: write
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    timeout-minutes: 240
     steps:
     - uses: actions/checkout@v5
 
@@ -80,17 +85,17 @@ jobs:
           echo "CCACHE_DIR=$HOME/.ccache"
           echo "CCACHE_BASEDIR=$GITHUB_WORKSPACE"
           echo "CCACHE_NOHASHDIR=true"
-          echo "CCACHE_MAXSIZE=800M"
+          echo "CCACHE_MAXSIZE=2G"
         } >> "$GITHUB_ENV"
 
     - name: Restore ccache
       uses: actions/cache@v5
       with:
         path: ~/.ccache
-        key: ccache-gcc-noctx-check-${{ github.sha }}
+        key: ccache-noctx-gcc-check-${{ github.sha }}
         restore-keys: |
-          ccache-gcc-noctx-check-
-          ccache-gcc-
+          ccache-noctx-gcc-check-
+          ccache-noctx-gcc-
 
     - name: preconf
       run: autoreconf -ivf
@@ -145,7 +150,7 @@ jobs:
           -Wall -c tests/no-ctx-wrap.c -o tests/no-ctx-wrap.o
 
     - name: make check (entire test suite under -fno-ctx-members)
-      timeout-minutes: 90
+      timeout-minutes: 200
       run: |
         # Do NOT pass SUBDIRS=... on the command line: command-line variables
         # propagate into every recursive sub-make, so e.g. asn1-tools would try
@@ -156,7 +161,17 @@ jobs:
         # -DASN1C_NO_CTX_MEMBERS before tests-skeletons links them.
         NOCTX_CC="$GITHUB_WORKSPACE/tests/no-ctx-cc"
         NOCTX_WRAPS="-Wl,--wrap=asn_get_struct_ctx -Wl,--wrap=asn_get_struct_ctx_stack -Wl,--wrap=ANY_decode_jer -Wl,--wrap=OCTET_STRING_decode_xer_auto -Wl,--wrap=OCTET_STRING_decode_xer_base64 -Wl,--wrap=OCTET_STRING_decode_xer_binary -Wl,--wrap=OCTET_STRING_decode_xer_hex -Wl,--wrap=OCTET_STRING_decode_xer_utf8 -Wl,--wrap=OCTET_STRING_decode_jer_hex -Wl,--wrap=OCTET_STRING_decode_jer_utf8"
-        NOCTX_LIBS="$GITHUB_WORKSPACE/tests/no-ctx-wrap.o $NOCTX_WRAPS -lm"
+        NOCTX_LDFLAGS="$GITHUB_WORKSPACE/tests/no-ctx-wrap.o $NOCTX_WRAPS"
+        # Some test scripts (tests-rust-compiler) invoke a hardcoded `cc`
+        # for their C cross-checkers; route that through the no-ctx wrapper
+        # too via a PATH shim.  REAL_CC is an absolute command prefix, so the
+        # shim cannot recurse into itself.
+        mkdir -p "$RUNNER_TEMP/noctx-bin"
+        printf '#!/bin/sh\nexec "%s" "$@"\n' "$NOCTX_CC" > "$RUNNER_TEMP/noctx-bin/cc"
+        cp "$RUNNER_TEMP/noctx-bin/cc" "$RUNNER_TEMP/noctx-bin/gcc"
+        chmod +x "$RUNNER_TEMP/noctx-bin/cc" "$RUNNER_TEMP/noctx-bin/gcc"
+        export PATH="$RUNNER_TEMP/noctx-bin:$PATH"
+        export REAL_CC="ccache /usr/bin/cc"
         fail=0
         # Everything except tests/ (tests-asn1c-compiler already ran above).
         for d in libasn1common libasn1parser libasn1fix libasn1print libasn1compiler asn1-tools asn1c skeletons examples doc; do
@@ -171,7 +186,7 @@ jobs:
         # plain-entry-point RC_FAIL contract still holds there.
         for d in tests-skeletons tests-rust-compiler tests-asn1c-smoke tests-c-compiler tests-randomized ioc-v2x ieee1609-ioc f1ap-regression; do
           echo "=== make -C tests/$d check ==="
-          make -j"$(nproc)" -C "tests/$d" check CC="$NOCTX_CC" LIBS="$NOCTX_LIBS" || fail=1
+          make -j"$(nproc)" -C "tests/$d" check CC="$NOCTX_CC" LDFLAGS="$NOCTX_LDFLAGS" LIBS="-lm" || fail=1
         done
         exit $fail
 
@@ -223,7 +238,7 @@ jobs:
     permissions:
       contents: read
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    timeout-minutes: 300
     steps:
     - uses: actions/checkout@v5
 
@@ -240,17 +255,17 @@ jobs:
           echo "CCACHE_DIR=$HOME/.ccache"
           echo "CCACHE_BASEDIR=$GITHUB_WORKSPACE"
           echo "CCACHE_NOHASHDIR=true"
-          echo "CCACHE_MAXSIZE=800M"
+          echo "CCACHE_MAXSIZE=2G"
         } >> "$GITHUB_ENV"
 
     - name: Restore ccache
       uses: actions/cache@v5
       with:
         path: ~/.ccache
-        key: ccache-gcc-noctx-dist-${{ github.sha }}
+        key: ccache-noctx-gcc-dist-${{ github.sha }}
         restore-keys: |
-          ccache-gcc-noctx-dist-
-          ccache-gcc-
+          ccache-noctx-gcc-dist-
+          ccache-noctx-gcc-
 
     - name: preconf
       run: autoreconf -ivf
@@ -263,7 +278,7 @@ jobs:
       # golden suites inside the tarball.  Instead, build the distribution
       # tarball, unpack it, and run the full suite in a VPATH build of the
       # tarball with the flag wrapped in.
-      timeout-minutes: 100
+      timeout-minutes: 260
       run: |
         make -j"$(nproc)" dist
         dist_tarball=$(ls asn1c-*.tar.gz | head -n1)
@@ -297,11 +312,21 @@ jobs:
         grep -q 'ASN1C_NO_CTX_MEMBERS' "$probe/asn_config.h"
         NOCTX_CC="$root/../tests/no-ctx-cc"
         NOCTX_WRAPS="-Wl,--wrap=asn_get_struct_ctx -Wl,--wrap=asn_get_struct_ctx_stack -Wl,--wrap=ANY_decode_jer -Wl,--wrap=OCTET_STRING_decode_xer_auto -Wl,--wrap=OCTET_STRING_decode_xer_base64 -Wl,--wrap=OCTET_STRING_decode_xer_binary -Wl,--wrap=OCTET_STRING_decode_xer_hex -Wl,--wrap=OCTET_STRING_decode_xer_utf8 -Wl,--wrap=OCTET_STRING_decode_jer_hex -Wl,--wrap=OCTET_STRING_decode_jer_utf8"
-        NOCTX_LIBS="$root/../tests/no-ctx-wrap.o $NOCTX_WRAPS -lm"
+        NOCTX_LDFLAGS="$root/../tests/no-ctx-wrap.o $NOCTX_WRAPS"
         cc -DHAVE_CONFIG_H -I. -I../skeletons -DASN1C_NO_CTX_MEMBERS \
           -Wall -c ../tests/no-ctx-wrap.c -o ../tests/no-ctx-wrap.o
         # No SUBDIRS=... overrides on the command line (they would propagate
         # into every recursive sub-make); run each suite directory explicitly.
+        # Some test scripts (tests-rust-compiler) invoke a hardcoded `cc`
+        # for their C cross-checkers; route that through the no-ctx wrapper
+        # too via a PATH shim.  REAL_CC is an absolute command prefix, so the
+        # shim cannot recurse into itself.
+        mkdir -p "$RUNNER_TEMP/noctx-bin"
+        printf '#!/bin/sh\nexec "%s" "$@"\n' "$NOCTX_CC" > "$RUNNER_TEMP/noctx-bin/cc"
+        cp "$RUNNER_TEMP/noctx-bin/cc" "$RUNNER_TEMP/noctx-bin/gcc"
+        chmod +x "$RUNNER_TEMP/noctx-bin/cc" "$RUNNER_TEMP/noctx-bin/gcc"
+        export PATH="$RUNNER_TEMP/noctx-bin:$PATH"
+        export REAL_CC="ccache /usr/bin/cc"
         fail=0
         for d in libasn1common libasn1parser libasn1fix libasn1print libasn1compiler asn1-tools asn1c skeletons examples doc; do
           echo "=== make -C $d check ==="
@@ -309,7 +334,7 @@ jobs:
         done
         for d in tests-skeletons tests-rust-compiler tests-asn1c-smoke tests-c-compiler tests-randomized ioc-v2x ieee1609-ioc f1ap-regression; do
           echo "=== make -C tests/$d check ==="
-          make -j"$(nproc)" -C "tests/$d" check CC="$NOCTX_CC" LIBS="$NOCTX_LIBS" || fail=1
+          make -j"$(nproc)" -C "tests/$d" check CC="$NOCTX_CC" LDFLAGS="$NOCTX_LDFLAGS" LIBS="-lm" || fail=1
         done
         exit $fail
 
@@ -344,7 +369,7 @@ jobs:
     permissions:
       contents: read
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    timeout-minutes: 240
     steps:
     - uses: actions/checkout@v5
 
@@ -361,17 +386,17 @@ jobs:
           echo "CCACHE_DIR=$HOME/.ccache"
           echo "CCACHE_BASEDIR=$GITHUB_WORKSPACE"
           echo "CCACHE_NOHASHDIR=true"
-          echo "CCACHE_MAXSIZE=800M"
+          echo "CCACHE_MAXSIZE=2G"
         } >> "$GITHUB_ENV"
 
     - name: Restore ccache
       uses: actions/cache@v5
       with:
         path: ~/.ccache
-        key: ccache-clang-noctx-check-${{ github.sha }}
+        key: ccache-noctx-clang-check-${{ github.sha }}
         restore-keys: |
-          ccache-clang-noctx-check-
-          ccache-clang-
+          ccache-noctx-clang-check-
+          ccache-noctx-clang-
 
     - name: preconf
       run: autoreconf -ivf
@@ -421,21 +446,31 @@ jobs:
           -Wall -c tests/no-ctx-wrap.c -o tests/no-ctx-wrap.o
 
     - name: make check (entire test suite under -fno-ctx-members)
-      timeout-minutes: 90
+      timeout-minutes: 200
       run: |
         # No SUBDIRS=... overrides on the command line (they would propagate
         # into every recursive sub-make); run each suite directory explicitly.
         NOCTX_CC="$GITHUB_WORKSPACE/tests/no-ctx-cc"
         NOCTX_WRAPS="-Wl,--wrap=asn_get_struct_ctx -Wl,--wrap=asn_get_struct_ctx_stack -Wl,--wrap=ANY_decode_jer -Wl,--wrap=OCTET_STRING_decode_xer_auto -Wl,--wrap=OCTET_STRING_decode_xer_base64 -Wl,--wrap=OCTET_STRING_decode_xer_binary -Wl,--wrap=OCTET_STRING_decode_xer_hex -Wl,--wrap=OCTET_STRING_decode_xer_utf8 -Wl,--wrap=OCTET_STRING_decode_jer_hex -Wl,--wrap=OCTET_STRING_decode_jer_utf8"
-        NOCTX_LIBS="$GITHUB_WORKSPACE/tests/no-ctx-wrap.o $NOCTX_WRAPS -lm"
+        NOCTX_LDFLAGS="$GITHUB_WORKSPACE/tests/no-ctx-wrap.o $NOCTX_WRAPS"
+        # Some test scripts (tests-rust-compiler) invoke a hardcoded `cc`
+        # for their C cross-checkers; route that through the no-ctx wrapper
+        # too via a PATH shim.  REAL_CC is an absolute command prefix, so the
+        # shim cannot recurse into itself.
+        mkdir -p "$RUNNER_TEMP/noctx-bin"
+        printf '#!/bin/sh\nexec "%s" "$@"\n' "$NOCTX_CC" > "$RUNNER_TEMP/noctx-bin/cc"
+        cp "$RUNNER_TEMP/noctx-bin/cc" "$RUNNER_TEMP/noctx-bin/gcc"
+        chmod +x "$RUNNER_TEMP/noctx-bin/cc" "$RUNNER_TEMP/noctx-bin/gcc"
+        export PATH="$RUNNER_TEMP/noctx-bin:$PATH"
+        export REAL_CC="ccache /usr/bin/clang"
         fail=0
         for d in libasn1common libasn1parser libasn1fix libasn1print libasn1compiler asn1-tools asn1c skeletons examples doc; do
           echo "=== make -C $d check ==="
-          make -j"$(nproc)" -C "$d" check CC="$NOCTX_CC" REAL_CC=clang || fail=1
+           || fail=1
         done
         for d in tests-skeletons tests-rust-compiler tests-asn1c-smoke tests-c-compiler tests-randomized ioc-v2x ieee1609-ioc f1ap-regression; do
           echo "=== make -C tests/$d check ==="
-          make -j"$(nproc)" -C "tests/$d" check CC="$NOCTX_CC" REAL_CC=clang LIBS="$NOCTX_LIBS" || fail=1
+          make -j"$(nproc)" -C "tests/$d" check CC="$NOCTX_CC" REAL_CC=clang LDFLAGS="$NOCTX_LDFLAGS" LIBS="-lm" || fail=1
         done
         exit $fail
 

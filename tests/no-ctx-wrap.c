@@ -15,11 +15,14 @@
  *  2. Type-specific OCTET STRING XER/JER decoders taken as function
  *     pointers and called with ctx=0 by some tests-skeletons tests.
  *
- * All wrappers are inert unless asn1c_noctx_wrap_fallback is set.  It is
- * set at load time by a constructor in no-ctx-compat.h, so only binaries
- * whose test sources use the compat layer get the fallback; the dedicated
- * check-610.-fno-ctx-members.c contract test (compiled without the compat
- * header) keeps observing plain entry points failing with RC_FAIL.
+ * All wrappers are inert unless asn1c_noctx_wrap_fallback is set.  It is a
+ * weak symbol defaulting to 1 in this object, so linking no-ctx-wrap.o arms
+ * the fallback; the -fno-ctx-members contract tests are compiled with
+ * -include tests/no-ctx-disarm.h (strong definition 0) and keep observing
+ * plain entry points failing with RC_FAIL.  The __real_* references are
+ * weak, so this object also links cleanly into binaries built with some
+ * codecs disabled (-no-gen-XER etc.), where the wrapped symbols do not
+ * exist.
  *
  * Build (see c-cpp-no-ctx-members.yml):
  *   cc -c tests/no-ctx-wrap.c -o tests/no-ctx-wrap.o \
@@ -38,8 +41,18 @@
  * definition here wins if both are linked). */
 asn_struct_external_ctx_t asn1c_noctx_test_ext;
 
-/* Set to 1 by a constructor in no-ctx-compat.h (weak there). */
-int asn1c_noctx_wrap_fallback = 0;
+#if defined(__GNUC__) || defined(__clang__)
+#define NOCTX_WEAK __attribute__((weak))
+#else
+#define NOCTX_WEAK
+#endif
+
+/* Weak default ON: whenever no-ctx-wrap.o is linked, the wrappers below are
+ * armed.  The -fno-ctx-members contract tests (check-610.-fno-ctx-members.c,
+ * check-ext-ctx.c) are compiled with -include no-ctx-disarm.h, whose strong
+ * definition of this flag wins and keeps their plain-entry-point RC_FAIL
+ * behavior. */
+NOCTX_WEAK int asn1c_noctx_wrap_fallback = 1;
 
 static asn_codec_ctx_t
 noctx_arena_ctx(const asn_codec_ctx_t *opt) {
@@ -67,8 +80,8 @@ noctx_needs_arena(const asn_codec_ctx_t *opt) {
 #define NOCTX_WRAP_FRESH(p) \
     do { if((p) && *(p) == 0) asn_struct_external_ctx_reset(&asn1c_noctx_test_ext); } while(0)
 
-extern asn_struct_ctx_t *__real_asn_get_struct_ctx(const asn_codec_ctx_t *, void *, unsigned, const void *);
-extern asn_struct_ctx_t *__real_asn_get_struct_ctx_stack(const asn_codec_ctx_t *, void *, unsigned, const void *);
+NOCTX_WEAK extern asn_struct_ctx_t *__real_asn_get_struct_ctx(const asn_codec_ctx_t *, void *, unsigned, const void *);
+NOCTX_WEAK extern asn_struct_ctx_t *__real_asn_get_struct_ctx_stack(const asn_codec_ctx_t *, void *, unsigned, const void *);
 
 asn_struct_ctx_t *
 __wrap_asn_get_struct_ctx(const asn_codec_ctx_t *o, void *st, unsigned ctx_offset,
@@ -90,7 +103,7 @@ __wrap_asn_get_struct_ctx_stack(const asn_codec_ctx_t *o, void *st, unsigned ctx
     return __real_asn_get_struct_ctx_stack(o, st, ctx_offset, type_key);
 }
 
-extern asn_dec_rval_t __real_ANY_decode_jer(const asn_codec_ctx_t *, const asn_TYPE_descriptor_t *, const asn_jer_constraints_t *, void **, const void *, size_t);
+NOCTX_WEAK extern asn_dec_rval_t __real_ANY_decode_jer(const asn_codec_ctx_t *, const asn_TYPE_descriptor_t *, const asn_jer_constraints_t *, void **, const void *, size_t);
 
 /* Mirror of ANY.c's static ANY_jer_string_complete(): the default-mode
  * ANY_decode_jer() answers RC_WMORE for an unfinished JSON string before
@@ -136,13 +149,13 @@ __wrap_ANY_decode_jer(const asn_codec_ctx_t *o, const asn_TYPE_descriptor_t *t,
     }
 }
 
-extern asn_dec_rval_t __real_OCTET_STRING_decode_xer_auto(const asn_codec_ctx_t *, const asn_TYPE_descriptor_t *, void **, const char *, const void *, size_t);
-extern asn_dec_rval_t __real_OCTET_STRING_decode_xer_base64(const asn_codec_ctx_t *, const asn_TYPE_descriptor_t *, void **, const char *, const void *, size_t);
-extern asn_dec_rval_t __real_OCTET_STRING_decode_xer_binary(const asn_codec_ctx_t *, const asn_TYPE_descriptor_t *, void **, const char *, const void *, size_t);
-extern asn_dec_rval_t __real_OCTET_STRING_decode_xer_hex(const asn_codec_ctx_t *, const asn_TYPE_descriptor_t *, void **, const char *, const void *, size_t);
-extern asn_dec_rval_t __real_OCTET_STRING_decode_xer_utf8(const asn_codec_ctx_t *, const asn_TYPE_descriptor_t *, void **, const char *, const void *, size_t);
-extern asn_dec_rval_t __real_OCTET_STRING_decode_jer_hex(const asn_codec_ctx_t *, const asn_TYPE_descriptor_t *, const asn_jer_constraints_t *, void **, const void *, size_t);
-extern asn_dec_rval_t __real_OCTET_STRING_decode_jer_utf8(const asn_codec_ctx_t *, const asn_TYPE_descriptor_t *, const asn_jer_constraints_t *, void **, const void *, size_t);
+NOCTX_WEAK extern asn_dec_rval_t __real_OCTET_STRING_decode_xer_auto(const asn_codec_ctx_t *, const asn_TYPE_descriptor_t *, void **, const char *, const void *, size_t);
+NOCTX_WEAK extern asn_dec_rval_t __real_OCTET_STRING_decode_xer_base64(const asn_codec_ctx_t *, const asn_TYPE_descriptor_t *, void **, const char *, const void *, size_t);
+NOCTX_WEAK extern asn_dec_rval_t __real_OCTET_STRING_decode_xer_binary(const asn_codec_ctx_t *, const asn_TYPE_descriptor_t *, void **, const char *, const void *, size_t);
+NOCTX_WEAK extern asn_dec_rval_t __real_OCTET_STRING_decode_xer_hex(const asn_codec_ctx_t *, const asn_TYPE_descriptor_t *, void **, const char *, const void *, size_t);
+NOCTX_WEAK extern asn_dec_rval_t __real_OCTET_STRING_decode_xer_utf8(const asn_codec_ctx_t *, const asn_TYPE_descriptor_t *, void **, const char *, const void *, size_t);
+NOCTX_WEAK extern asn_dec_rval_t __real_OCTET_STRING_decode_jer_hex(const asn_codec_ctx_t *, const asn_TYPE_descriptor_t *, const asn_jer_constraints_t *, void **, const void *, size_t);
+NOCTX_WEAK extern asn_dec_rval_t __real_OCTET_STRING_decode_jer_utf8(const asn_codec_ctx_t *, const asn_TYPE_descriptor_t *, const asn_jer_constraints_t *, void **, const void *, size_t);
 
 #define NOCTX_XER_WRAP(name)                                                  \
     asn_dec_rval_t __wrap_##name(const asn_codec_ctx_t *o,                    \

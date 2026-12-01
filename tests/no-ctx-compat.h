@@ -35,20 +35,6 @@
 /* One arena shared by every TU that activates this header (weak symbol). */
 #if defined(__GNUC__) || defined(__clang__)
 __attribute__((weak)) asn_struct_external_ctx_t asn1c_noctx_test_ext;
-/* Link-time fallback flag (strong definition in no-ctx-wrap.o): when a test
- * binary links no-ctx-wrap.o with -Wl,--wrap=asn_get_struct_ctx, the
- * constructor below arms the default-arena fallback so that type-specific
- * decoder calls with a NULL codec ctx (ANY_decode_ber(0, ...),
- * td->op->ber_decoder(0, ...), ...) also get the shared arena.  Binaries
- * compiled without this header (e.g. check-610.-fno-ctx-members.c) leave it
- * disarmed, so plain entry points keep failing with RC_FAIL there. */
-extern int asn1c_noctx_wrap_fallback;
-__attribute__((weak)) int asn1c_noctx_wrap_fallback;
-__attribute__((constructor)) static void
-noctx_arm_wrap_fallback(void) {
-    if(&asn1c_noctx_wrap_fallback)
-        asn1c_noctx_wrap_fallback = 1;
-}
 #else
 asn_struct_external_ctx_t asn1c_noctx_test_ext;
 #endif
