@@ -9,24 +9,94 @@
 # entry points transparently use a codec context carrying a shared external
 # arena (what the *_decode_ctx() variants do internally).  Skeleton and
 # converter-example/pdu_collection sources, plus the dedicated
-# check-610.-fno-ctx-members.c contract test, get only the layout macro.
-# check-XER-empty-optionals.c is also excluded: its body sits behind
+# check-610.-fno-ctx-members.c and check-ext-ctx.c contract tests, get only the
+# layout macro (the contract tests additionally get no-ctx-disarm.h, see
+# below).  check-XER-empty-optionals.c is excluded as well: its body sits behind
 # `#if XER_EMPTY_OPTIONALS_ENABLED` before any include, so in a normal build it
 # is never compiled (that macro is only defined by asn_internal.h); force-
 # including the compat header first would activate a body written against struct
-# fields that no longer exist.  The contract tests check-610.-fno-ctx-members.c
-# and check-ext-ctx.c get no compat header but are force-included with
-# no-ctx-disarm.h, so their binaries keep the plain-entry-point RC_FAIL /
-# asn_get_struct_ctx()==0 behavior even though no-ctx-wrap.o is linked.
-# Excluding these keeps their compilation and behavior identical to the normal
-# job.  Link-only invocations (no .c argument) pass through with the macro.
+# fields that no longer exist.
+#
+# Invocations with several .c files in one command (the tests-rust-compiler
+# scripts compile all generated/skeleton sources plus the fixture with a
+# single `cc ... -o prog`) are split: each file is compiled separately with its
+# own compat decision, then linked.  The compat macros rename the plain entry
+# points, so force-including the header into a skeleton source in the same
+# command would rename that skeleton's own definitions and fail to compile.
+#
+# REAL_CC may be a command prefix, e.g. REAL_CC="ccache /usr/bin/cc" (used
+# unquoted below), so a cc/gcc shim earlier in PATH cannot recurse into us.
+# Link-only invocations (no .c argument) pass through with the macro.
 set -u
 dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 compat="$dir/no-ctx-compat.h"
 disarm="$dir/no-ctx-disarm.h"
-# REAL_CC may be a command prefix, e.g. REAL_CC="ccache /usr/bin/cc" (used
-# unquoted below), so a cc/gcc shim earlier in PATH cannot recurse into us.
 real_cc=${REAL_CC:-cc}
+
+# 0 = compat header, 1 = layout macro only, 2 = disarm header
+file_role() {
+    case "$1" in
+        check-610.-fno-ctx-members.c|check-ext-ctx.c) return 2 ;;
+        converter-example.c|pdu_collection.c|check-XER-empty-optionals.c) return 1 ;;
+    esac
+    [ -f "$dir/../skeletons/$1" ] && return 1
+    return 0
+}
+
+nsrc=0
+for a in "$@"; do
+    case "$a" in *.c) nsrc=$((nsrc + 1)) ;; esac
+done
+
+if [ "$nsrc" -gt 1 ]; then
+    # Split a multi-file compile/link into per-file compiles plus one link.
+    tmpd=$(mktemp -d "${TMPDIR:-/tmp}/noctx-cc.XXXXXX") || exit 1
+    trap 'rm -rf "$tmpd"' EXIT HUP INT TERM
+    q() { printf '"%s" ' "$1"; }
+    linkq=""
+    out=""
+    skip=""
+    for a in "$@"; do
+        if [ -n "$skip" ]; then
+            [ "$skip" = "-o" ] && out="$a"
+            skip=""
+            continue
+        fi
+        case "$a" in
+            -o) skip="-o" ;;
+            -c) ;;
+            *.c) ;;
+            *) linkq="$linkq$(q "$a")" ;;
+        esac
+    done
+    objq=""
+    i=0
+    for a in "$@"; do
+        case "$a" in
+        *.c)
+            i=$((i + 1))
+            o="$tmpd/obj$i.o"
+            b=$(basename -- "$a")
+            file_role "$b"
+            role=$?
+            extra=""
+            if [ "$role" -eq 0 ]; then
+                extra="-include $compat -DASN1C_NOCTX_COMPAT"
+            elif [ "$role" -eq 2 ]; then
+                extra="-include $disarm"
+            fi
+            eval "$real_cc -DASN1C_NO_CTX_MEMBERS $extra $linkq -c \"\$a\" -o \"\$o\"" || exit 1
+            objq="$objq$(q "$o")"
+            ;;
+        esac
+    done
+    if [ -n "$out" ]; then
+        eval "set -- $objq $linkq -o \"\$out\""
+    else
+        eval "set -- $objq $linkq"
+    fi
+    exec $real_cc -DASN1C_NO_CTX_MEMBERS "$@"
+fi
 
 src=""
 for a in "$@"; do
@@ -37,28 +107,17 @@ done
 
 if [ -n "$src" ]; then
     base=$(basename -- "$src")
-    skellist=$(ls "$dir"/../skeletons/*.c 2>/dev/null | xargs -r -n1 basename 2>/dev/null)
-    case "
-$skellist
-converter-example.c
-pdu_collection.c
-check-XER-empty-optionals.c
-" in
-        *"
-$base
-"*)
-            exec $real_cc -DASN1C_NO_CTX_MEMBERS "$@"
-            ;;
-    esac
-    case "$base" in
-        check-610.-fno-ctx-members.c|check-ext-ctx.c)
-            # Contract tests for the external decode context: keep the
-            # plain-entry-point RC_FAIL behavior by disarming the link-time
-            # fallback (strong 0 wins over the weak default 1 in
-            # no-ctx-wrap.o).
-            exec $real_cc -DASN1C_NO_CTX_MEMBERS -include "$disarm" "$@"
-            ;;
-    esac
+    file_role "$base"
+    role=$?
+    if [ "$role" -eq 2 ]; then
+        # Contract tests for the external decode context: keep the
+        # plain-entry-point RC_FAIL behavior by disarming the link-time
+        # fallback (strong 0 wins over the weak default 1 in no-ctx-wrap.o).
+        exec $real_cc -DASN1C_NO_CTX_MEMBERS -include "$disarm" "$@"
+    fi
+    if [ "$role" -eq 1 ]; then
+        exec $real_cc -DASN1C_NO_CTX_MEMBERS "$@"
+    fi
     exec $real_cc -DASN1C_NO_CTX_MEMBERS -include "$compat" -DASN1C_NOCTX_COMPAT "$@"
 fi
 
