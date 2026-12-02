@@ -15,14 +15,23 @@ the same type resumes the stale frame mid-phase and returns garbage
 returns `RC_OK` consuming all 7 bytes).
 
 Build against a no-ctx build tree `$B` (after `make -C skeletons check
-CC=tests/no-ctx-cc`):
+CC=tests/no-ctx-cc`). Note: against the fixed skeletons (PR for the arena
+lifecycle fix), the link must wrap the fresh-ctx symbols as well; against
+the unfixed skeletons (commit 0d0a6528), the two original wraps suffice.
 
     cc -g -O0 -DHAVE_CONFIG_H -I$B -I$B/skeletons \
        -DASN1C_NO_CTX_MEMBERS \
        diagnostics/no-ctx-stale-arena/repro.c \
        $B/tests/no-ctx-wrap.o \
        -Wl,--wrap=asn_get_struct_ctx -Wl,--wrap=asn_get_struct_ctx_stack \
+       -Wl,--wrap=asn_get_struct_ctx_fresh -Wl,--wrap=asn_get_struct_ctx_stack_fresh \
+       -Wl,--wrap=asn_struct_ctx_forget_range \
        $B/skeletons/.libs/libasn1cskeletons.a -lm
+
+With the fix, the reproducer goes RED -> GREEN in every configuration
+(nosan / UBSan-only / ASan / UBSan+ASan), 3/3 runs each; default mode
+stays GREEN throughout, as required by the acceptance criteria in
+discussion #38 (adjudication, Ruling 2).
 
 Expected results (3/3 deterministic each, 2026-11-27 sandbox):
 
