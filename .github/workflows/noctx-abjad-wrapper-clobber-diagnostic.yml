@@ -1,0 +1,146 @@
+# Diagnostic workflow for the asn1c wrapper-clobber flake (PR Abjad, discussion #38).
+#
+# workflow_dispatch-only per ground rule 4: this never gates anything.  It
+# replicates the build-and-check mechanics on the minimal failing set to
+# confirm, with runner-side data, the diagnosis in discussion #38:
+#
+#   asn1p_expr_str.h (generated-but-committed, rule
+#   `asn1p_expr_str.h: expr-h.pl asn1p_expr.h`) is left stale by checkout
+#   mtimes in some runs; `make -C libasn1parser check` regenerates it
+#   mid-run; `make -C asn1c check` then relinks `CCLD asn1c` over the
+#   -fno-ctx-members wrapper script, and every later suite generates
+#   default-mode code (only the named-bit tests fail to compile).
+#
+# Matrix: ccache {on, off} x mtime-preempt {off, on}, 2 replications per
+# cell in one dispatch.  Prediction: the wrapper clobber and the smoke
+# failures track the mtime axis only; the ccache axis is inert.
+
+name: Diagnostic (PR Abjad) wrapper-clobber matrix
+
+on: workflow_dispatch
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  wrapper-clobber-matrix:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        use_ccache: [true, false]
+        preempt_mtime: [false, true]
+        replication: [1, 2]
+    name: ccache=${{ matrix.use_ccache }} preempt=${{ matrix.preempt_mtime }} rep=${{ matrix.replication }}
+    continue-on-error: true
+    steps:
+    - uses: actions/checkout@v5
+
+    - name: Record checkout mtimes of the trigger files
+      run: ls -la --time-style=full-iso libasn1parser/asn1p_expr.h libasn1parser/asn1p_expr_str.h libasn1parser/expr-h.pl
+
+    - name: Optionally preempt the asn1p_expr_str.h staleness (simulated PR Abjad step)
+      if: matrix.preempt_mtime
+      run: |
+        (cd libasn1parser && ./expr-h.pl asn1p_expr.h > asn1p_expr_str.h.new)
+        diff libasn1parser/asn1p_expr_str.h.new libasn1parser/asn1p_expr_str.h
+        mv libasn1parser/asn1p_expr_str.h.new libasn1parser/asn1p_expr_str.h
+        echo "preempted: asn1p_expr_str.h regenerated with a fresh mtime"
+
+    - name: Set up ccache
+      if: matrix.use_ccache
+      run: |
+        sudo apt-get update -qq
+        sudo apt-get install -y -qq ccache
+        mkdir -p "$HOME/ccache-bin"
+        for c in cc gcc; do
+          ln -sf "$(command -v ccache)" "$HOME/ccache-bin/$c"
+        done
+        echo "$HOME/ccache-bin" >> "$GITHUB_PATH"
+        {
+          echo "CCACHE_DIR=$HOME/.ccache"
+          echo "CCACHE_BASEDIR=$GITHUB_WORKSPACE"
+          echo "CCACHE_NOHASHDIR=true"
+          echo "CCACHE_MAXSIZE=2G"
+        } >> "$GITHUB_ENV"
+
+    - name: preconf
+      run: autoreconf -ivf
+
+    - name: configure
+      run: ./configure --disable-test-fuzzer
+
+    - name: make
+      run: make -j"$(nproc)"
+
+    - name: make -C asn1c check (pre-wrap, as in PR Abjad)
+      run: make -j"$(nproc)" -C asn1c check CC="$GITHUB_WORKSPACE/tests/no-ctx-cc"
+
+    - name: Wrap asn1c to inject -fno-ctx-members into every invocation
+      run: |
+        mv asn1c/asn1c asn1c/asn1c.real
+        cat > asn1c/asn1c <<'WRAPPER'
+        #!/bin/sh
+        for a in "$@"; do
+          case "$a" in --rust) exec "$(dirname "$0")/asn1c.real" "$@";;
+          esac
+        done
+        exec "$(dirname "$0")/asn1c.real" -fno-ctx-members "$@"
+        WRAPPER
+        chmod +x asn1c/asn1c
+
+    - name: Build link-time wrapper object
+      run: |
+        cc -DHAVE_CONFIG_H -I. -Iskeletons -DASN1C_NO_CTX_MEMBERS \
+          -Wall -c tests/no-ctx-wrap.c -o tests/no-ctx-wrap.o
+
+    - name: Per-dir lib checks (wrapper state observed around each)
+      run: |
+        NOCTX_CC="$GITHUB_WORKSPACE/tests/no-ctx-cc"
+        if [ "${{ matrix.use_ccache }}" = "true" ]; then
+          export REAL_CC="ccache /usr/bin/cc"
+        else
+          export REAL_CC="/usr/bin/cc"
+        fi
+        for d in libasn1common libasn1parser libasn1fix libasn1print libasn1compiler asn1-tools skeletons examples doc; do
+          echo "=== make -C $d check ==="
+          make -j"$(nproc)" -C "$d" check CC="$NOCTX_CC"
+          echo "wrapper state after $d: $(head -c 2 "$GITHUB_WORKSPACE/asn1c/asn1c" 2>/dev/null)"
+        done
+        # Any mid-run `./expr-h.pl asn1p_expr.h > asn1p_expr_str.h` line and
+        # `CCLD asn1c` relink above is the trigger under investigation.
+
+    - name: Record wrapper state before the failing smoke set
+      run: |
+        echo "file type: $(file asn1c/asn1c)"
+        echo "first bytes: $(head -c 2 asn1c/asn1c 2>/dev/null)"
+        ls -la --time-style=full-iso libasn1parser/asn1p_expr_str.h asn1c/asn1c asn1c/asn1c.real
+
+    - name: Run the minimal failing smoke set (named-bit BIT STRING tests)
+      continue-on-error: true
+      run: |
+        NOCTX_CC="$GITHUB_WORKSPACE/tests/no-ctx-cc"
+        NOCTX_WRAPS="-Wl,--wrap=asn_get_struct_ctx -Wl,--wrap=asn_get_struct_ctx_stack -Wl,--wrap=ANY_decode_jer -Wl,--wrap=OCTET_STRING_decode_xer_auto -Wl,--wrap=OCTET_STRING_decode_xer_base64 -Wl,--wrap=OCTET_STRING_decode_xer_binary -Wl,--wrap=OCTET_STRING_decode_xer_hex -Wl,--wrap=OCTET_STRING_decode_xer_utf8 -Wl,--wrap=OCTET_STRING_decode_jer_hex -Wl,--wrap=OCTET_STRING_decode_jer_utf8"
+        NOCTX_LDFLAGS="$GITHUB_WORKSPACE/tests/no-ctx-wrap.o $NOCTX_WRAPS"
+        export REAL_CC="${{ matrix.use_ccache == true && 'ccache /usr/bin/cc' || '/usr/bin/cc' }}"
+        make -j"$(nproc)" -C tests/tests-asn1c-smoke check \
+          TESTS="check-encoding-instructions.sh check-issue-617.sh check-ext-ctx.sh" \
+          CC="$NOCTX_CC" LDFLAGS="$NOCTX_LDFLAGS" LIBS="-lm"
+
+    - name: Record wrapper state after the smoke set
+      if: always()
+      run: |
+        echo "final file type: $(file asn1c/asn1c)"
+        echo "final first bytes: $(head -c 2 asn1c/asn1c 2>/dev/null)"
+
+    - name: Upload smoke logs
+      if: always()
+      uses: actions/upload-artifact@v6
+      with:
+        name: abjad-diag-ccache${{ matrix.use_ccache }}-preempt${{ matrix.preempt_mtime }}-rep${{ matrix.replication }}
+        if-no-files-found: ignore
+        path: |
+          tests/tests-asn1c-smoke/*.log
+          tests/tests-asn1c-smoke/test-encoding-instructions/Bits.c
