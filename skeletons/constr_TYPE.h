@@ -112,6 +112,22 @@ asn_struct_ctx_t *asn_get_struct_ctx(const struct asn_codec_ctx_s *opt_codec_ctx
 asn_struct_ctx_t *asn_get_struct_ctx_stack(const struct asn_codec_ctx_s *opt_codec_ctx,
                                      void *st, unsigned ctx_offset,
                                      const void *type_key);
+/*
+ * Fresh-structure variants for the decode path that allocated st (or found
+ * it absent) at the start of THIS decode call: any arena frame left behind
+ * by a previous decode of a struct freed at the same address is released
+ * and zeroed before use. With an embedded ctx_offset the fresh variants are
+ * equivalent to the plain ones (the fresh CALLOC already zeroed the member);
+ * only the external-arena path (ASN_CTX_OFFSET_EXTERNAL) is affected.
+ * Decoders must use the plain variants on RC_WMORE resumes, where the
+ * pre-existing frame IS the decode state.
+ */
+asn_struct_ctx_t *asn_get_struct_ctx_fresh(const struct asn_codec_ctx_s *opt_codec_ctx,
+                                     void *st, unsigned ctx_offset,
+                                     const void *type_key);
+asn_struct_ctx_t *asn_get_struct_ctx_stack_fresh(const struct asn_codec_ctx_s *opt_codec_ctx,
+                                     void *st, unsigned ctx_offset,
+                                     const void *type_key);
 #if !defined(ASN_DISABLE_BER_SUPPORT)
 /* Free a struct _stack chain (defined in OCTET_STRING.h). */
 void asn__free_decode_stack(void *stck);

@@ -505,6 +505,7 @@ _SET_xer_prepare(const asn_codec_ctx_t *codec,
                  const asn_TYPE_descriptor_t *td, void **struct_ptr,
                  const asn_SET_specifics_t **specs, void **st,
                  asn_struct_ctx_t **ctx) {
+    int st_fresh = 0;  /* Target structure was allocated by this call. */
     if(!td || !td->op || td->op->kind != ASN_KIND_SET || !td->specifics
     || !struct_ptr || (td->elements_count && !td->elements)) return -1;
     *specs = (const asn_SET_specifics_t *)td->specifics;
@@ -512,11 +513,14 @@ _SET_xer_prepare(const asn_codec_ctx_t *codec,
     || !asn_ctx_offset_valid((*specs)->struct_size, (*specs)->ctx_offset)) return -1;
     if(ASN__STACK_OVERFLOW_CHECK(codec)) return -1;
     *st = *struct_ptr;
+    st_fresh = !*st;
     if(!*st) {
         *st = *struct_ptr = CALLOC(1, (*specs)->struct_size);
         if(!*st) return -1;
     }
-    *ctx = asn_get_struct_ctx(codec, *st, (*specs)->ctx_offset, *specs);
+    *ctx = st_fresh
+        ? asn_get_struct_ctx_fresh(codec, *st, (*specs)->ctx_offset, *specs)
+        : asn_get_struct_ctx(codec, *st, (*specs)->ctx_offset, *specs);
     if(!*ctx) return -1;
     return 0;
 }

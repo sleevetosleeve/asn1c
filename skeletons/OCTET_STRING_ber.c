@@ -230,6 +230,7 @@ struct OCTET_STRING_ber_state {
     struct _stack *stck; /* state variable: constructed-value expectations. */
     struct _stack_el *sel; /* state variable: active expectation. */
     enum asn_OS_Subvariant variant; /* state variable: string value kind. */
+    int st_fresh; /* Target structure was allocated by this call. */
 };
 
 /*
@@ -1083,11 +1084,16 @@ OCTET_STRING_decode_ber(const asn_codec_ctx_t *opt_codec_ctx,
     state.size = size;
     state.tag_mode = tag_mode;
     state.variant = specs->subvariant;
+    state.st_fresh = !state.st;
     if(!state.st) {
         state.st = (BIT_STRING_t *)(*sptr = CALLOC(1, specs->struct_size));
         if(!state.st) return octet_string_ber_result(&state, RC_FAIL);
     }
-    state.ctx = asn_get_struct_ctx_stack(opt_codec_ctx, state.st, specs->ctx_offset, specs);
+    state.ctx = state.st_fresh
+        ? asn_get_struct_ctx_stack_fresh(opt_codec_ctx, state.st,
+                                          specs->ctx_offset, specs)
+        : asn_get_struct_ctx_stack(opt_codec_ctx, state.st, specs->ctx_offset,
+                                    specs);
     if(!state.ctx) return octet_string_ber_result(&state, RC_FAIL);
     return octet_string_ber_run(&state, opt_codec_ctx);
 }

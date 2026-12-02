@@ -198,7 +198,7 @@ jobs:
         # skeletons/check through the no-ctx-cc wrapper compiles them with
         # -DASN1C_NO_CTX_MEMBERS before tests-skeletons links them.
         NOCTX_CC="$GITHUB_WORKSPACE/tests/no-ctx-cc"
-        NOCTX_WRAPS="-Wl,--wrap=asn_get_struct_ctx -Wl,--wrap=asn_get_struct_ctx_stack -Wl,--wrap=ANY_decode_jer -Wl,--wrap=OCTET_STRING_decode_xer_auto -Wl,--wrap=OCTET_STRING_decode_xer_base64 -Wl,--wrap=OCTET_STRING_decode_xer_binary -Wl,--wrap=OCTET_STRING_decode_xer_hex -Wl,--wrap=OCTET_STRING_decode_xer_utf8 -Wl,--wrap=OCTET_STRING_decode_jer_hex -Wl,--wrap=OCTET_STRING_decode_jer_utf8"
+        NOCTX_WRAPS="-Wl,--wrap=asn_get_struct_ctx -Wl,--wrap=asn_get_struct_ctx_stack -Wl,--wrap=asn_get_struct_ctx_fresh -Wl,--wrap=asn_get_struct_ctx_stack_fresh -Wl,--wrap=ANY_decode_jer -Wl,--wrap=OCTET_STRING_decode_xer_auto -Wl,--wrap=OCTET_STRING_decode_xer_base64 -Wl,--wrap=OCTET_STRING_decode_xer_binary -Wl,--wrap=OCTET_STRING_decode_xer_hex -Wl,--wrap=OCTET_STRING_decode_xer_utf8 -Wl,--wrap=OCTET_STRING_decode_jer_hex -Wl,--wrap=OCTET_STRING_decode_jer_utf8"
         NOCTX_LDFLAGS="$GITHUB_WORKSPACE/tests/no-ctx-wrap.o $NOCTX_WRAPS"
         # REAL_CC is an absolute command prefix, so the CC wrapper cannot
         # recurse into itself via a PATH shim.
@@ -404,7 +404,7 @@ jobs:
         grep -q 'ASN_CTX_OFFSET_EXTERNAL' "$probe/Probe.c"
         grep -q 'ASN1C_NO_CTX_MEMBERS' "$probe/asn_config.h"
         NOCTX_CC="$root/../tests/no-ctx-cc"
-        NOCTX_WRAPS="-Wl,--wrap=asn_get_struct_ctx -Wl,--wrap=asn_get_struct_ctx_stack -Wl,--wrap=ANY_decode_jer -Wl,--wrap=OCTET_STRING_decode_xer_auto -Wl,--wrap=OCTET_STRING_decode_xer_base64 -Wl,--wrap=OCTET_STRING_decode_xer_binary -Wl,--wrap=OCTET_STRING_decode_xer_hex -Wl,--wrap=OCTET_STRING_decode_xer_utf8 -Wl,--wrap=OCTET_STRING_decode_jer_hex -Wl,--wrap=OCTET_STRING_decode_jer_utf8"
+        NOCTX_WRAPS="-Wl,--wrap=asn_get_struct_ctx -Wl,--wrap=asn_get_struct_ctx_stack -Wl,--wrap=asn_get_struct_ctx_fresh -Wl,--wrap=asn_get_struct_ctx_stack_fresh -Wl,--wrap=ANY_decode_jer -Wl,--wrap=OCTET_STRING_decode_xer_auto -Wl,--wrap=OCTET_STRING_decode_xer_base64 -Wl,--wrap=OCTET_STRING_decode_xer_binary -Wl,--wrap=OCTET_STRING_decode_xer_hex -Wl,--wrap=OCTET_STRING_decode_xer_utf8 -Wl,--wrap=OCTET_STRING_decode_jer_hex -Wl,--wrap=OCTET_STRING_decode_jer_utf8"
         NOCTX_LDFLAGS="$root/../tests/no-ctx-wrap.o $NOCTX_WRAPS"
         cc -DHAVE_CONFIG_H -I. -I../skeletons -DASN1C_NO_CTX_MEMBERS \
           -Wall -c ../tests/no-ctx-wrap.c -o ../tests/no-ctx-wrap.o
@@ -605,7 +605,7 @@ jobs:
         # No SUBDIRS=... overrides on the command line (they would propagate
         # into every recursive sub-make); run each suite directory explicitly.
         NOCTX_CC="$GITHUB_WORKSPACE/tests/no-ctx-cc"
-        NOCTX_WRAPS="-Wl,--wrap=asn_get_struct_ctx -Wl,--wrap=asn_get_struct_ctx_stack -Wl,--wrap=ANY_decode_jer -Wl,--wrap=OCTET_STRING_decode_xer_auto -Wl,--wrap=OCTET_STRING_decode_xer_base64 -Wl,--wrap=OCTET_STRING_decode_xer_binary -Wl,--wrap=OCTET_STRING_decode_xer_hex -Wl,--wrap=OCTET_STRING_decode_xer_utf8 -Wl,--wrap=OCTET_STRING_decode_jer_hex -Wl,--wrap=OCTET_STRING_decode_jer_utf8"
+        NOCTX_WRAPS="-Wl,--wrap=asn_get_struct_ctx -Wl,--wrap=asn_get_struct_ctx_stack -Wl,--wrap=asn_get_struct_ctx_fresh -Wl,--wrap=asn_get_struct_ctx_stack_fresh -Wl,--wrap=ANY_decode_jer -Wl,--wrap=OCTET_STRING_decode_xer_auto -Wl,--wrap=OCTET_STRING_decode_xer_base64 -Wl,--wrap=OCTET_STRING_decode_xer_binary -Wl,--wrap=OCTET_STRING_decode_xer_hex -Wl,--wrap=OCTET_STRING_decode_xer_utf8 -Wl,--wrap=OCTET_STRING_decode_jer_hex -Wl,--wrap=OCTET_STRING_decode_jer_utf8"
         NOCTX_LDFLAGS="$GITHUB_WORKSPACE/tests/no-ctx-wrap.o $NOCTX_WRAPS"
         # REAL_CC is an absolute command prefix, so the CC wrapper cannot
         # recurse into itself via a PATH shim.
@@ -696,3 +696,58 @@ jobs:
           config.log
           tests/**/test-suite.log
           tests/**/*.log
+
+  # Permanent workflow_dispatch-only diagnostic job (ground rule 4): the
+  # gating jobs above run with UBSan+ASan, and ASan's quarantine hides the
+  # stale-arena-frame bug class (an arena frame outliving its struct is
+  # resumed mid-phase only when the allocator reuses the freed address --
+  # discussion #38). This job re-runs the suites most affected by that bug
+  # class with sanitizers disabled, so the bug class can never hide behind
+  # ASan again. Diagnostic only: continue-on-error, never gates merges.
+  no-sanitizer-diagnostic:
+    permissions:
+      contents: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    continue-on-error: true
+    steps:
+    - uses: actions/checkout@v5
+    - name: preconf
+      run: autoreconf -ivf
+    - name: configure (sanitizers disabled)
+      run: ./configure --disable-test-fuzzer --disable-test-ubsan --disable-test-asan
+    - name: make
+      run: make -j"$(nproc)"
+    - name: Wrap asn1c to inject -fno-ctx-members into every invocation
+      run: |
+        mv asn1c/asn1c asn1c/asn1c.real
+        cat > asn1c/asn1c <<'WRAPPER'
+        #!/bin/sh
+        for a in "$@"; do
+          case "$a" in --rust) exec "$(dirname "$0")/asn1c.real" "$@";;
+          esac
+        done
+        exec "$(dirname "$0")/asn1c.real" -fno-ctx-members "$@"
+        WRAPPER
+        chmod +x asn1c/asn1c
+    - name: Build link-time wrapper object for decoder calls with ctx=0
+      run: |
+        cc -DHAVE_CONFIG_H -I. -Iskeletons -DASN1C_NO_CTX_MEMBERS \
+          -Wall -c tests/no-ctx-wrap.c -o tests/no-ctx-wrap.o
+    - name: no-sanitizer probe of the arena-frame bug class
+      run: |
+        NOCTX_CC="$GITHUB_WORKSPACE/tests/no-ctx-cc"
+        NOCTX_WRAPS="-Wl,--wrap=asn_get_struct_ctx -Wl,--wrap=asn_get_struct_ctx_stack -Wl,--wrap=asn_get_struct_ctx_fresh -Wl,--wrap=asn_get_struct_ctx_stack_fresh -Wl,--wrap=ANY_decode_jer -Wl,--wrap=OCTET_STRING_decode_xer_auto -Wl,--wrap=OCTET_STRING_decode_xer_base64 -Wl,--wrap=OCTET_STRING_decode_xer_binary -Wl,--wrap=OCTET_STRING_decode_xer_hex -Wl,--wrap=OCTET_STRING_decode_xer_utf8 -Wl,--wrap=OCTET_STRING_decode_jer_hex -Wl,--wrap=OCTET_STRING_decode_jer_utf8"
+        NOCTX_LDFLAGS="$GITHUB_WORKSPACE/tests/no-ctx-wrap.o $NOCTX_WRAPS"
+        make -j"$(nproc)" -C skeletons check CC="$NOCTX_CC"
+        make -j"$(nproc)" -C tests/tests-skeletons check CC="$NOCTX_CC" LDFLAGS="$NOCTX_LDFLAGS" LIBS="-lm"
+    - name: Print failing test logs to console
+      if: failure()
+      run: |
+        find . -name 'test-suite.log' 2>/dev/null | while read -r f; do
+          if grep -q -E '^# +(FAIL|ERROR): +[1-9]' "$f"; then
+            echo "::group::${f}"
+            cat "$f"
+            echo "::endgroup::"
+          fi
+        done

@@ -90,6 +90,7 @@ SEQUENCE_decode_oer(const asn_codec_ctx_t *opt_codec_ctx,
         (const asn_SEQUENCE_specifics_t *)td->specifics;
     asn_dec_rval_t rval = {RC_OK, 0};
     void *st = *struct_ptr; /* Target structure */
+    int st_fresh = 0;  /* Target structure was allocated by this call. */
     asn_struct_ctx_t *ctx; /* Decoder context */
     size_t consumed_myself = 0; /* Consumed bytes from ptr. */
 
@@ -101,6 +102,7 @@ SEQUENCE_decode_oer(const asn_codec_ctx_t *opt_codec_ctx,
     /*
      * Create the target structure if it is not present already.
      */
+    st_fresh = (st == 0);
     if(st == 0) {
         st = *struct_ptr = CALLOC(1, specs->struct_size);
         if(st == 0) {
@@ -111,7 +113,9 @@ SEQUENCE_decode_oer(const asn_codec_ctx_t *opt_codec_ctx,
     /*
      * Restore parsing context.
      */
-    ctx = asn_get_struct_ctx(opt_codec_ctx, st, specs->ctx_offset, specs);
+    ctx = st_fresh
+        ? asn_get_struct_ctx_fresh(opt_codec_ctx, st, specs->ctx_offset, specs)
+        : asn_get_struct_ctx(opt_codec_ctx, st, specs->ctx_offset, specs);
     if(!ctx) RETURN(RC_FAIL);
 
     /*

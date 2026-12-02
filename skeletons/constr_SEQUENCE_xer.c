@@ -133,6 +133,7 @@ SEQUENCE_decode_xer(const asn_codec_ctx_t *opt_codec_ctx,
      * ... and parts of the structure being constructed.
      */
     void *st = *struct_ptr;  /* Target structure. */
+    int st_fresh = 0;  /* Target structure was allocated by this call. */
     asn_struct_ctx_t *ctx;   /* Decoder state variable. */
 
     asn_dec_rval_t rval;          /* Return value from a decoder */
@@ -142,6 +143,7 @@ SEQUENCE_decode_xer(const asn_codec_ctx_t *opt_codec_ctx,
     /*
      * Create the target structure if it is not present already.
      */
+    st_fresh = (st == 0);
     if(st == 0) {
         st = *struct_ptr = CALLOC(1, specs->struct_size);
         if(st == 0) RETURN(RC_FAIL);
@@ -150,7 +152,9 @@ SEQUENCE_decode_xer(const asn_codec_ctx_t *opt_codec_ctx,
     /*
      * Restore parsing context.
      */
-    ctx = asn_get_struct_ctx(opt_codec_ctx, st, specs->ctx_offset, specs);
+    ctx = st_fresh
+        ? asn_get_struct_ctx_fresh(opt_codec_ctx, st, specs->ctx_offset, specs)
+        : asn_get_struct_ctx(opt_codec_ctx, st, specs->ctx_offset, specs);
     if(!ctx) RETURN(RC_FAIL);
 
     /* Check recursion depth to prevent stack overflow */
