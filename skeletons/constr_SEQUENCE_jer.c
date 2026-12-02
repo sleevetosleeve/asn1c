@@ -543,8 +543,8 @@ SEQUENCE_decode_jer_flat(const asn_codec_ctx_t *codec,
     count = SEQUENCE_jer_flat_count(td);
     if(SEQUENCE_jer_flat_preflight(td, specs, count)) FLAT_RETURN(RC_FAIL);
     if(size == 0) FLAT_RETURN(RC_WMORE);
-    st_fresh = !st;
     st = *struct_ptr;
+    st_fresh = !st;
     if(!st) {
         st = *struct_ptr = CALLOC(1, specs->struct_size);
         if(!st) FLAT_RETURN(RC_FAIL);
