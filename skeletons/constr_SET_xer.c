@@ -518,6 +518,8 @@ _SET_xer_prepare(const asn_codec_ctx_t *codec,
         *st = *struct_ptr = CALLOC(1, (*specs)->struct_size);
         if(!*st) return -1;
     }
+    if(st_fresh)
+        asn_struct_ctx_forget_range(codec, *st, (*specs)->struct_size);
     *ctx = st_fresh
         ? asn_get_struct_ctx_fresh(codec, *st, (*specs)->ctx_offset, *specs)
         : asn_get_struct_ctx(codec, *st, (*specs)->ctx_offset, *specs);

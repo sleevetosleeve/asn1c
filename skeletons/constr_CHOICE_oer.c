@@ -156,6 +156,8 @@ CHOICE_decode_oer(const asn_codec_ctx_t *opt_codec_ctx,
             RETURN(RC_FAIL);
         }
     }
+    if(st_fresh)
+        asn_struct_ctx_forget_range(opt_codec_ctx, st, specs->struct_size);
 
     /*
      * Restore parsing context.

@@ -148,6 +148,8 @@ SEQUENCE_decode_xer(const asn_codec_ctx_t *opt_codec_ctx,
         st = *struct_ptr = CALLOC(1, specs->struct_size);
         if(st == 0) RETURN(RC_FAIL);
     }
+    if(st_fresh)
+        asn_struct_ctx_forget_range(opt_codec_ctx, st, specs->struct_size);
 
     /*
      * Restore parsing context.

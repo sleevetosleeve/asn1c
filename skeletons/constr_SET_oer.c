@@ -754,6 +754,8 @@ SET_oer_prepare_decode(const asn_codec_ctx_t *codec,
         st = *value = CALLOC(1, specs->struct_size);
         if(!st) return -1;
     }
+    if(st_fresh)
+        asn_struct_ctx_forget_range(codec, st, specs->struct_size);
     if(SET_oer_members_valid(td, st)) return -1;
     ctx = st_fresh
         ? asn_get_struct_ctx_fresh(codec, st, specs->ctx_offset, specs)
