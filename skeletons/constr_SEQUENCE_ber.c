@@ -360,6 +360,8 @@ _sequence_decode_group_ber(const asn_codec_ctx_t *codec_ctx,
 		st = *struct_ptr = CALLOC(1, specs->struct_size);
 		if(st == 0) GROUP_RETURN(RC_FAIL);
 	}
+	if(st_fresh)
+		asn_struct_ctx_forget_range(codec_ctx, st, specs->struct_size);
 	ctx = st_fresh
 		? asn_get_struct_ctx_fresh(codec_ctx, st, specs->ctx_offset, specs)
 		: asn_get_struct_ctx(codec_ctx, st, specs->ctx_offset, specs);
@@ -451,6 +453,8 @@ SEQUENCE_decode_ber(const asn_codec_ctx_t *opt_codec_ctx,
             RETURN(RC_FAIL);
         }
     }
+    if(st_fresh)
+        asn_struct_ctx_forget_range(opt_codec_ctx, st, specs->struct_size);
 
     /*
      * Restore parsing context.

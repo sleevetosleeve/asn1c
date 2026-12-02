@@ -469,6 +469,8 @@ SET_decode_jer(const asn_codec_ctx_t *codec, const asn_TYPE_descriptor_t *td,
     st_fresh = !st;
     st = *struct_ptr;
     if(!st) { st = *struct_ptr = CALLOC(1, specs->struct_size); if(!st) return result; }
+    if(st_fresh)
+        asn_struct_ctx_forget_range(codec, st, specs->struct_size);
     if(SET_jer_preflight(td, st)) return result;
     ctx = st_fresh
         ? asn_get_struct_ctx_fresh(codec, st, specs->ctx_offset, specs)

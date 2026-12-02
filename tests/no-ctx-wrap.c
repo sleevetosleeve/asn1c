@@ -79,6 +79,7 @@ NOCTX_WEAK extern asn_struct_ctx_t *__real_asn_get_struct_ctx(const asn_codec_ct
 NOCTX_WEAK extern asn_struct_ctx_t *__real_asn_get_struct_ctx_stack(const asn_codec_ctx_t *, void *, unsigned, const void *);
 NOCTX_WEAK extern asn_struct_ctx_t *__real_asn_get_struct_ctx_fresh(const asn_codec_ctx_t *, void *, unsigned, const void *);
 NOCTX_WEAK extern asn_struct_ctx_t *__real_asn_get_struct_ctx_stack_fresh(const asn_codec_ctx_t *, void *, unsigned, const void *);
+NOCTX_WEAK extern void __real_asn_struct_ctx_forget_range(const asn_codec_ctx_t *, void *, size_t);
 
 asn_struct_ctx_t *
 __wrap_asn_get_struct_ctx(const asn_codec_ctx_t *o, void *st, unsigned ctx_offset,
@@ -126,6 +127,22 @@ __wrap_asn_get_struct_ctx_stack_fresh(const asn_codec_ctx_t *o, void *st,
                                                     type_key);
     }
     return __real_asn_get_struct_ctx_stack_fresh(o, st, ctx_offset, type_key);
+}
+
+/*
+ * Range forget after a fresh container allocation (see constr_TYPE.h): the
+ * substitution mirrors the ctx getters so ctx-less top-level calls release
+ * the stale member frames from the shared fallback arena as well.
+ */
+void
+__wrap_asn_struct_ctx_forget_range(const asn_codec_ctx_t *o, void *st,
+                                   size_t struct_size) {
+    if(noctx_needs_arena(o) && st) {
+        asn_codec_ctx_t c = noctx_arena_ctx(o);
+        __real_asn_struct_ctx_forget_range(&c, st, struct_size);
+        return;
+    }
+    __real_asn_struct_ctx_forget_range(o, st, struct_size);
 }
 
 /* Fresh-vs-resume tracking (mirrors no-ctx-compat.h): a decode into a

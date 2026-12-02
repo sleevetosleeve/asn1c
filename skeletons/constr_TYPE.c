@@ -130,6 +130,34 @@ asn_ext_ctx_get_fresh(asn_struct_external_ctx_t *ext, void *st,
 	return asn_ext_ctx_get2(ext, st, type_key, ptr_is_stack);
 }
 
+void
+asn_struct_ctx_forget_range(const asn_codec_ctx_t *opt_codec_ctx, void *st,
+                           size_t struct_size) {
+	asn_struct_external_ctx_t *ext;
+	size_t i;
+	if(!opt_codec_ctx || !st) return;
+	ext = (asn_struct_external_ctx_t *)opt_codec_ctx->ext_struct_ctx;
+	if(!ext) return;
+	for(i = 0; i < ext->frames_used && i < ASN_EXT_CTX_INLINE_FRAMES; i++) {
+		asn_struct_ctx_frame_t *f = &ext->inline_frames[i];
+		if((char *)f->st >= (char *)st
+		&& (char *)f->st < (char *)st + struct_size) {
+			asn__free_frame_ptr(f);
+			memset(&f->ctx, 0, sizeof(f->ctx));
+		}
+	}
+	if(ext->frames_used > ASN_EXT_CTX_INLINE_FRAMES)
+		for(i = ASN_EXT_CTX_INLINE_FRAMES; i < ext->frames_used; i++) {
+			asn_struct_ctx_frame_t *f =
+				ext->heap_frames[i - ASN_EXT_CTX_INLINE_FRAMES];
+			if((char *)f->st >= (char *)st
+			&& (char *)f->st < (char *)st + struct_size) {
+				asn__free_frame_ptr(f);
+				memset(&f->ctx, 0, sizeof(f->ctx));
+			}
+		}
+}
+
 void asn_struct_external_ctx_reset(asn_struct_external_ctx_t *ext) {
 	size_t i;
 	if(!ext) return;
