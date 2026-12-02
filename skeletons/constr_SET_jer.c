@@ -466,8 +466,8 @@ SET_decode_jer(const asn_codec_ctx_t *codec, const asn_TYPE_descriptor_t *td,
         if(complete < 0) return result;
         if(!complete) { result.code = RC_WMORE; return result; }
     }
-    st_fresh = !st;
     st = *struct_ptr;
+    st_fresh = !st;
     if(!st) { st = *struct_ptr = CALLOC(1, specs->struct_size); if(!st) return result; }
     if(st_fresh)
         asn_struct_ctx_forget_range(codec, st, specs->struct_size);
