@@ -448,6 +448,7 @@ SET_decode_jer(const asn_codec_ctx_t *codec, const asn_TYPE_descriptor_t *td,
     const asn_SET_specifics_t *specs;
     asn_struct_ctx_t *ctx;
     void *st;
+    int st_fresh = 0;  /* Target structure was allocated by this call. */
     int has_open;
     ssize_t complete = 0;
     asn_dec_rval_t result = {RC_FAIL, 0};
@@ -465,10 +466,13 @@ SET_decode_jer(const asn_codec_ctx_t *codec, const asn_TYPE_descriptor_t *td,
         if(complete < 0) return result;
         if(!complete) { result.code = RC_WMORE; return result; }
     }
+    st_fresh = !st;
     st = *struct_ptr;
     if(!st) { st = *struct_ptr = CALLOC(1, specs->struct_size); if(!st) return result; }
     if(SET_jer_preflight(td, st)) return result;
-    ctx = asn_get_struct_ctx(codec, st, specs->ctx_offset, specs);
+    ctx = st_fresh
+        ? asn_get_struct_ctx_fresh(codec, st, specs->ctx_offset, specs)
+        : asn_get_struct_ctx(codec, st, specs->ctx_offset, specs);
     if(!ctx) return result;
     if(ASN__STACK_OVERFLOW_CHECK(codec)) return result;
     if(has_open) return SET_jer_decode_open_object(codec, td, st, ctx, ptr, (size_t)complete);
