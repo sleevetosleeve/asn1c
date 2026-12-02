@@ -71,7 +71,8 @@ check_PROGRAMS =                \
     check-PER-NativeEnumerated  \
     check-APER-NativeEnumerated \
     check-PER-nsnnwn            \
-    check-PER-strict-ext
+    check-PER-strict-ext        \
+    check-arena-frame-lifecycle
 
 # Compile a second UTCTime object with the legacy compatibility option enabled.
 check_UTCTime_tolerant_CPPFLAGS = -DASN_ENABLE_TOLERANT_UTCTIME

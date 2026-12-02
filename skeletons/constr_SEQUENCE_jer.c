@@ -526,6 +526,7 @@ SEQUENCE_decode_jer_flat(const asn_codec_ctx_t *codec,
     const asn_SEQUENCE_specifics_t *specs;
     asn_struct_ctx_t *ctx;
     void *st;
+    int st_fresh = 0;  /* Target structure was allocated by this call. */
     size_t count;
     ssize_t consumed = 0;
     asn_dec_rval_t result = {RC_FAIL, 0};
@@ -543,11 +544,16 @@ SEQUENCE_decode_jer_flat(const asn_codec_ctx_t *codec,
     if(SEQUENCE_jer_flat_preflight(td, specs, count)) FLAT_RETURN(RC_FAIL);
     if(size == 0) FLAT_RETURN(RC_WMORE);
     st = *struct_ptr;
+    st_fresh = !st;
     if(!st) {
         st = *struct_ptr = CALLOC(1, specs->struct_size);
         if(!st) FLAT_RETURN(RC_FAIL);
     }
-    ctx = asn_get_struct_ctx(codec, st, specs->ctx_offset, specs);
+    if(st_fresh)
+        asn_struct_ctx_forget_range(codec, st, specs->struct_size);
+    ctx = st_fresh
+        ? asn_get_struct_ctx_fresh(codec, st, specs->ctx_offset, specs)
+        : asn_get_struct_ctx(codec, st, specs->ctx_offset, specs);
     if(!ctx) FLAT_RETURN(RC_FAIL);
     if(ASN__STACK_OVERFLOW_CHECK(codec)) FLAT_RETURN(RC_FAIL);
     if(ctx->step < 0 || (size_t)ctx->step > count) FLAT_RETURN(RC_FAIL);
@@ -778,6 +784,7 @@ SEQUENCE_decode_jer(const asn_codec_ctx_t *opt_codec_ctx,
      * ... and parts of the structure being constructed.
      */
     void *st;  /* Target structure. */
+    int st_fresh = 0;  /* Target structure was allocated by this call. */
     asn_struct_ctx_t *ctx;   /* Decoder context */
 
     asn_dec_rval_t rval = {RC_FAIL, 0}; /* Return value from a decoder */
@@ -802,15 +809,20 @@ SEQUENCE_decode_jer(const asn_codec_ctx_t *opt_codec_ctx,
     /*
      * Create the target structure if it is not present already.
      */
+    st_fresh = (st == 0);
     if(st == 0) {
         st = *struct_ptr = CALLOC(1, specs->struct_size);
         if(st == 0) RETURN(RC_FAIL);
     }
+    if(st_fresh)
+        asn_struct_ctx_forget_range(opt_codec_ctx, st, specs->struct_size);
 
     /*
      * Restore parsing context.
      */
-    ctx = asn_get_struct_ctx(opt_codec_ctx, st, specs->ctx_offset, specs);
+    ctx = st_fresh
+        ? asn_get_struct_ctx_fresh(opt_codec_ctx, st, specs->ctx_offset, specs)
+        : asn_get_struct_ctx(opt_codec_ctx, st, specs->ctx_offset, specs);
     if(!ctx) RETURN(RC_FAIL);
 
     /* Check recursion depth to prevent stack overflow */

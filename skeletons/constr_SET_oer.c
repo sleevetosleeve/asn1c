@@ -747,13 +747,19 @@ SET_oer_prepare_decode(const asn_codec_ctx_t *codec,
                        asn_struct_ctx_t **context) {
     void *st = *value;
     asn_struct_ctx_t *ctx;
+    int st_fresh = 0;  /* Target structure was allocated by this call. */
 
+    st_fresh = !st;
     if(!st) {
         st = *value = CALLOC(1, specs->struct_size);
         if(!st) return -1;
     }
+    if(st_fresh)
+        asn_struct_ctx_forget_range(codec, st, specs->struct_size);
     if(SET_oer_members_valid(td, st)) return -1;
-    ctx = asn_get_struct_ctx(codec, st, specs->ctx_offset, specs);
+    ctx = st_fresh
+        ? asn_get_struct_ctx_fresh(codec, st, specs->ctx_offset, specs)
+        : asn_get_struct_ctx(codec, st, specs->ctx_offset, specs);
     if(!ctx) return -1;
     if(ctx->phase == SET_OER_PHASE_COMPLETE) return -1;
     if(ctx->phase != 0 && ctx->phase != SET_OER_PHASE_INITIAL

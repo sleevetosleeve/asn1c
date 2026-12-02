@@ -83,6 +83,81 @@ asn__free_frame_ptr(asn_struct_ctx_frame_t *f) {
 	FREEMEM(f->ctx.ptr);
 }
 
+/*
+ * Find the frame for (st, type_key) in the arena, or 0. The frame may live
+ * in the inline array or in the heap overflow; heap_frames has holes only
+ * below frames_used while freeing is only done by the whole-arena reset,
+ * so the two ranges cover exactly the live frames.
+ */
+static asn_struct_ctx_frame_t *
+asn_ext_ctx_find_frame(asn_struct_external_ctx_t *ext, void *st,
+                      const void *type_key) {
+	size_t i;
+	if(!ext) return 0;
+	for(i = 0; i < ext->frames_used && i < ASN_EXT_CTX_INLINE_FRAMES; i++)
+		if(ext->inline_frames[i].st == st
+		   && ext->inline_frames[i].type_key == type_key)
+			return &ext->inline_frames[i];
+	if(ext->frames_used > ASN_EXT_CTX_INLINE_FRAMES)
+		for(i = ASN_EXT_CTX_INLINE_FRAMES; i < ext->frames_used; i++) {
+			asn_struct_ctx_frame_t *f =
+				ext->heap_frames[i - ASN_EXT_CTX_INLINE_FRAMES];
+			if(f->st == st && f->type_key == type_key) return f;
+		}
+	return 0;
+}
+
+/*
+ * Fresh-structure lookup: the caller guarantees st was allocated (or
+ * equivalently zeroed) at the start of this decode call, so a frame left
+ * behind by an earlier decode of a struct freed at this address carries no
+ * resumable state — release its scratch and zero it. Frames of other
+ * structures (a possibly in-progress outer decode sharing the arena) are
+ * left untouched. Returns 0 on failure.
+ */
+static asn_struct_ctx_t *
+asn_ext_ctx_get_fresh(asn_struct_external_ctx_t *ext, void *st,
+                     const void *type_key, int ptr_is_stack) {
+	asn_struct_ctx_frame_t *f;
+	if(!ext || !st) return 0;
+	f = asn_ext_ctx_find_frame(ext, st, type_key);
+	if(f) {
+		asn__free_frame_ptr(f);
+		memset(&f->ctx, 0, sizeof(f->ctx));
+		f->ptr_is_stack = (unsigned char)ptr_is_stack;
+		return &f->ctx;
+	}
+	return asn_ext_ctx_get2(ext, st, type_key, ptr_is_stack);
+}
+
+void
+asn_struct_ctx_forget_range(const asn_codec_ctx_t *opt_codec_ctx, void *st,
+                           size_t struct_size) {
+	asn_struct_external_ctx_t *ext;
+	size_t i;
+	if(!opt_codec_ctx || !st) return;
+	ext = (asn_struct_external_ctx_t *)opt_codec_ctx->ext_struct_ctx;
+	if(!ext) return;
+	for(i = 0; i < ext->frames_used && i < ASN_EXT_CTX_INLINE_FRAMES; i++) {
+		asn_struct_ctx_frame_t *f = &ext->inline_frames[i];
+		if((char *)f->st >= (char *)st
+		&& (char *)f->st < (char *)st + struct_size) {
+			asn__free_frame_ptr(f);
+			memset(&f->ctx, 0, sizeof(f->ctx));
+		}
+	}
+	if(ext->frames_used > ASN_EXT_CTX_INLINE_FRAMES)
+		for(i = ASN_EXT_CTX_INLINE_FRAMES; i < ext->frames_used; i++) {
+			asn_struct_ctx_frame_t *f =
+				ext->heap_frames[i - ASN_EXT_CTX_INLINE_FRAMES];
+			if((char *)f->st >= (char *)st
+			&& (char *)f->st < (char *)st + struct_size) {
+				asn__free_frame_ptr(f);
+				memset(&f->ctx, 0, sizeof(f->ctx));
+			}
+		}
+}
+
 void asn_struct_external_ctx_reset(asn_struct_external_ctx_t *ext) {
 	size_t i;
 	if(!ext) return;
@@ -128,6 +203,34 @@ asn_struct_ctx_t *asn_get_struct_ctx_stack(const asn_codec_ctx_t *opt_codec_ctx,
 	if(ctx_offset == ASN_CTX_OFFSET_EXTERNAL) {
 		if(opt_codec_ctx && opt_codec_ctx->ext_struct_ctx)
 			return asn_ext_ctx_get2(
+				(asn_struct_external_ctx_t *)opt_codec_ctx->ext_struct_ctx,
+				st, type_key, 1);
+		return 0;
+	}
+	if(!st) return 0;
+	return (asn_struct_ctx_t *)((char *)st + ctx_offset);
+}
+
+asn_struct_ctx_t *asn_get_struct_ctx_fresh(const asn_codec_ctx_t *opt_codec_ctx,
+                                     void *st, unsigned ctx_offset,
+                                     const void *type_key) {
+	if(ctx_offset == ASN_CTX_OFFSET_EXTERNAL) {
+		if(opt_codec_ctx && opt_codec_ctx->ext_struct_ctx)
+			return asn_ext_ctx_get_fresh(
+				(asn_struct_external_ctx_t *)opt_codec_ctx->ext_struct_ctx,
+				st, type_key, 0);
+		return 0;
+	}
+	if(!st) return 0;
+	return (asn_struct_ctx_t *)((char *)st + ctx_offset);
+}
+
+asn_struct_ctx_t *asn_get_struct_ctx_stack_fresh(const asn_codec_ctx_t *opt_codec_ctx,
+                                     void *st, unsigned ctx_offset,
+                                     const void *type_key) {
+	if(ctx_offset == ASN_CTX_OFFSET_EXTERNAL) {
+		if(opt_codec_ctx && opt_codec_ctx->ext_struct_ctx)
+			return asn_ext_ctx_get_fresh(
 				(asn_struct_external_ctx_t *)opt_codec_ctx->ext_struct_ctx,
 				st, type_key, 1);
 		return 0;

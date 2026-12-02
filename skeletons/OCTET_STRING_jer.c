@@ -646,7 +646,11 @@ OCTET_STRING__decode_jer(
     }
 
     /* Restore parsing context */
-    ctx = asn_get_struct_ctx_stack(opt_codec_ctx, *sptr, specs->ctx_offset, specs);
+    ctx = st_allocated
+        ? asn_get_struct_ctx_stack_fresh(opt_codec_ctx, *sptr,
+                                         specs->ctx_offset, specs)
+        : asn_get_struct_ctx_stack(opt_codec_ctx, *sptr, specs->ctx_offset,
+                                    specs);
     if(!ctx) { asn_dec_rval_t _fr = {RC_FAIL, 0}; return _fr; }
 
     return jer_decode_general(opt_codec_ctx, ctx, *sptr,
