@@ -466,7 +466,7 @@ jobs:
         fail=0
         for d in libasn1common libasn1parser libasn1fix libasn1print libasn1compiler asn1-tools asn1c skeletons examples doc; do
           echo "=== make -C $d check ==="
-           || fail=1
+          make -j"$(nproc)" -C "$d" check CC="$NOCTX_CC" || fail=1
         done
         for d in tests-skeletons tests-rust-compiler tests-asn1c-smoke tests-c-compiler tests-randomized ioc-v2x ieee1609-ioc f1ap-regression; do
           echo "=== make -C tests/$d check ==="
