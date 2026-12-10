@@ -52,8 +52,17 @@ jobs:
     - name: Set up ccache
       if: matrix.use_ccache
       run: |
-        sudo apt-get update -qq
-        sudo apt-get install -y -qq ccache
+        # PR Sahif: retry the apt setup (see c-cpp-no-ctx-members.yml).
+        apt_ok=0
+        for attempt in 1 2 3; do
+          if sudo apt-get update -qq && sudo apt-get install -y -qq ccache; then
+            apt_ok=1
+            break
+          fi
+          echo "::warning::apt ccache setup failed (attempt $attempt of 3), retrying after backoff"
+          [ "$attempt" -lt 3 ] && sleep $((attempt * 20))
+        done
+        [ "$apt_ok" -eq 1 ] || { echo "::error::apt ccache setup failed after 3 attempts"; exit 1; }
         mkdir -p "$HOME/ccache-bin"
         for c in cc gcc; do
           ln -sf "$(command -v ccache)" "$HOME/ccache-bin/$c"

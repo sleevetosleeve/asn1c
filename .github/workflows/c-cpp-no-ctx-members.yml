@@ -97,8 +97,20 @@ jobs:
 
     - name: Set up ccache
       run: |
-        sudo apt-get update -qq
-        sudo apt-get install -y -qq ccache
+        # PR Sahif: the apt index/package fetch flaked twice on the runners
+        # (runs 48522547111 and 48563356739 died at this step with
+        # `E: Unable to locate package ccache` after a stale `apt-get update`)
+        # — retry with backoff instead of killing a 30-minute job.
+        apt_ok=0
+        for attempt in 1 2 3; do
+          if sudo apt-get update -qq && sudo apt-get install -y -qq ccache; then
+            apt_ok=1
+            break
+          fi
+          echo "::warning::apt ccache setup failed (attempt $attempt of 3), retrying after backoff"
+          [ "$attempt" -lt 3 ] && sleep $((attempt * 20))
+        done
+        [ "$apt_ok" -eq 1 ] || { echo "::error::apt ccache setup failed after 3 attempts"; exit 1; }
         mkdir -p "$HOME/ccache-bin"
         for c in cc c++ gcc g++; do
           ln -sf "$(command -v ccache)" "$HOME/ccache-bin/$c"
@@ -330,8 +342,20 @@ jobs:
 
     - name: Set up ccache
       run: |
-        sudo apt-get update -qq
-        sudo apt-get install -y -qq ccache
+        # PR Sahif: the apt index/package fetch flaked twice on the runners
+        # (runs 48522547111 and 48563356739 died at this step with
+        # `E: Unable to locate package ccache` after a stale `apt-get update`)
+        # — retry with backoff instead of killing a 30-minute job.
+        apt_ok=0
+        for attempt in 1 2 3; do
+          if sudo apt-get update -qq && sudo apt-get install -y -qq ccache; then
+            apt_ok=1
+            break
+          fi
+          echo "::warning::apt ccache setup failed (attempt $attempt of 3), retrying after backoff"
+          [ "$attempt" -lt 3 ] && sleep $((attempt * 20))
+        done
+        [ "$apt_ok" -eq 1 ] || { echo "::error::apt ccache setup failed after 3 attempts"; exit 1; }
         mkdir -p "$HOME/ccache-bin"
         for c in cc c++ gcc g++; do
           ln -sf "$(command -v ccache)" "$HOME/ccache-bin/$c"
@@ -514,8 +538,19 @@ jobs:
 
     - name: Set up ccache and clang
       run: |
-        sudo apt-get update -qq
-        sudo apt-get install -y -qq ccache clang
+        # PR Sahif: the apt index/package fetch flaked twice on the runners
+        # (see the `Set up ccache` step) — retry with backoff instead of
+        # killing a 30-minute job.
+        apt_ok=0
+        for attempt in 1 2 3; do
+          if sudo apt-get update -qq && sudo apt-get install -y -qq ccache clang; then
+            apt_ok=1
+            break
+          fi
+          echo "::warning::apt ccache/clang setup failed (attempt $attempt of 3), retrying after backoff"
+          [ "$attempt" -lt 3 ] && sleep $((attempt * 20))
+        done
+        [ "$apt_ok" -eq 1 ] || { echo "::error::apt ccache/clang setup failed after 3 attempts"; exit 1; }
         mkdir -p "$HOME/ccache-bin"
         for c in cc c++ gcc g++ clang clang++; do
           ln -sf "$(command -v ccache)" "$HOME/ccache-bin/$c"
