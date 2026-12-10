@@ -72,6 +72,23 @@ jobs:
     steps:
     - uses: actions/checkout@v5
 
+    - name: Neutralize asn1p_expr_str.h checkout-mtime staleness
+      # asn1p_expr_str.h is generated-but-committed with a make rule
+      # (asn1p_expr_str.h: expr-h.pl asn1p_expr.h, libasn1parser/Makefile.am).
+      # actions/checkout can leave it stale w.r.t. asn1p_expr.h / expr-h.pl by
+      # sub-second mtime ordering; the first `make` cannot notice (no
+      # .deps/*.Po depfiles exist yet), but a later `make -C libasn1parser
+      # check` regenerates it mid-run, which makes asn1c.o stale and the
+      # `CCLD asn1c` relink overwrites the -fno-ctx-members wrapper script
+      # with an unwrapped binary (discussion #38, PR Abjad).  Regenerate the
+      # header deliberately right after checkout so the rule can never fire
+      # later; abort if the regeneration drifts from the committed file.
+      run: |
+        (cd libasn1parser && ./expr-h.pl asn1p_expr.h > asn1p_expr_str.h.new)
+        diff libasn1parser/asn1p_expr_str.h.new libasn1parser/asn1p_expr_str.h
+        mv libasn1parser/asn1p_expr_str.h.new libasn1parser/asn1p_expr_str.h
+        echo "OK: asn1p_expr_str.h regenerated in place (fresh mtime; the expr-h.pl rule cannot fire mid-run)"
+
     - name: Set up ccache
       run: |
         sudo apt-get update -qq
@@ -105,6 +122,14 @@ jobs:
 
     - name: make
       run: make -j"$(nproc)"
+
+    - name: make -C asn1c check (before the wrapper is installed)
+      # asn1c/ has no TESTS of its own; its only observed effect in the
+      # failing runs (46824525669, 46766272652) was the `CCLD asn1c` relink
+      # that overwrote the wrapper script with an unwrapped binary.  Run it
+      # while the real binary is still at asn1c/asn1c, where a relink is
+      # harmless (discussion #38, PR Abjad).
+      run: make -j"$(nproc)" -C asn1c check CC="$GITHUB_WORKSPACE/tests/no-ctx-cc"
 
     - name: tests-asn1c-compiler (golden output suite, unwrapped binary)
       # Golden reference files embed exact default-mode compiler output; the
@@ -172,9 +197,43 @@ jobs:
         chmod +x "$RUNNER_TEMP/noctx-bin/cc" "$RUNNER_TEMP/noctx-bin/gcc"
         export PATH="$RUNNER_TEMP/noctx-bin:$PATH"
         export REAL_CC="ccache /usr/bin/cc"
+        # PR Abjad: the wrapper must survive the whole run.  Re-assert it and
+        # re-verify no-ctx generation (recurring probe) before every suite:
+        # a `CCLD asn1c` relink overwrites asn1c/asn1c with an unwrapped
+        # binary, silently switching the pipeline to default-mode
+        # generation (discussion #38).  Without this guard the one-shot
+        # sanity probe passes while the tests run unwrapped minutes later.
+        ensure_wrapper() {
+          if [ "$(head -c 2 "$root/asn1c/asn1c" 2>/dev/null || true)" != "#!" ]; then
+            echo "::warning::asn1c wrapper was clobbered by a relink; reinstalling it"
+            cat > "$root/asn1c/asn1c" <<'WRAPPER'
+        #!/bin/sh
+        for a in "$@"; do
+          case "$a" in --rust) exec "$(dirname "$0")/asn1c.real" "$@";;
+          esac
+        done
+        exec "$(dirname "$0")/asn1c.real" -fno-ctx-members "$@"
+        WRAPPER
+            chmod +x "$root/asn1c/asn1c"
+          fi
+          probe=$(mktemp -d)
+          printf 'Probe DEFINITIONS ::= BEGIN\nProbe ::= SEQUENCE { id INTEGER, name UTF8String OPTIONAL }\nEND\n' > "$probe/probe.asn1"
+          (cd "$probe" && "$root/asn1c/asn1c" -S "$skel" -flink-skeletons probe.asn1) || exit 1
+          if grep -q '_asn_ctx' "$probe/Probe.h"; then
+            echo "::error::Wrapper regression: _asn_ctx present in generated Probe.h (asn1c ran unwrapped)"
+            exit 1
+          fi
+          grep -q 'ASN_CTX_OFFSET_EXTERNAL' "$probe/Probe.c" || exit 1
+          grep -q 'ASN1C_NO_CTX_MEMBERS' "$probe/asn_config.h" || exit 1
+          rm -rf "$probe"
+          echo "OK: asn1c wrapper intact; no-ctx generation verified (recurring guard)"
+        }
+        root="$GITHUB_WORKSPACE"
+        skel="$GITHUB_WORKSPACE/skeletons"
+        ensure_wrapper
         fail=0
         # Everything except tests/ (tests-asn1c-compiler already ran above).
-        for d in libasn1common libasn1parser libasn1fix libasn1print libasn1compiler asn1-tools asn1c skeletons examples doc; do
+        for d in libasn1common libasn1parser libasn1fix libasn1print libasn1compiler asn1-tools skeletons examples doc; do
           echo "=== make -C $d check ==="
           make -j"$(nproc)" -C "$d" check CC="$NOCTX_CC" || fail=1
         done
@@ -185,6 +244,7 @@ jobs:
         # header (check-610.-fno-ctx-members.c, check-ext-ctx.c), so their
         # plain-entry-point RC_FAIL contract still holds there.
         for d in tests-skeletons tests-rust-compiler tests-asn1c-smoke tests-c-compiler tests-randomized ioc-v2x ieee1609-ioc f1ap-regression; do
+          ensure_wrapper
           echo "=== make -C tests/$d check ==="
           make -j"$(nproc)" -C "tests/$d" check CC="$NOCTX_CC" LDFLAGS="$NOCTX_LDFLAGS" LIBS="-lm" || fail=1
         done
@@ -242,6 +302,23 @@ jobs:
     steps:
     - uses: actions/checkout@v5
 
+    - name: Neutralize asn1p_expr_str.h checkout-mtime staleness
+      # asn1p_expr_str.h is generated-but-committed with a make rule
+      # (asn1p_expr_str.h: expr-h.pl asn1p_expr.h, libasn1parser/Makefile.am).
+      # actions/checkout can leave it stale w.r.t. asn1p_expr.h / expr-h.pl by
+      # sub-second mtime ordering; the first `make` cannot notice (no
+      # .deps/*.Po depfiles exist yet), but a later `make -C libasn1parser
+      # check` regenerates it mid-run, which makes asn1c.o stale and the
+      # `CCLD asn1c` relink overwrites the -fno-ctx-members wrapper script
+      # with an unwrapped binary (discussion #38, PR Abjad).  Regenerate the
+      # header deliberately right after checkout so the rule can never fire
+      # later; abort if the regeneration drifts from the committed file.
+      run: |
+        (cd libasn1parser && ./expr-h.pl asn1p_expr.h > asn1p_expr_str.h.new)
+        diff libasn1parser/asn1p_expr_str.h.new libasn1parser/asn1p_expr_str.h
+        mv libasn1parser/asn1p_expr_str.h.new libasn1parser/asn1p_expr_str.h
+        echo "OK: asn1p_expr_str.h regenerated in place (fresh mtime; the expr-h.pl rule cannot fire mid-run)"
+
     - name: Set up ccache
       run: |
         sudo apt-get update -qq
@@ -288,6 +365,11 @@ jobs:
         cd _dist/_build
         ../configure --disable-test-fuzzer
         make -j"$(nproc)"
+        # asn1c/ has no TESTS; run its (empty) check here, before the
+        # wrapper is installed, so any `CCLD asn1c` relink is harmless —
+        # after wrapping, a relink would overwrite the wrapper script with
+        # an unwrapped binary (discussion #38, PR Abjad).
+        make -j"$(nproc)" -C asn1c check CC="$(pwd)/../tests/no-ctx-cc"
         # Golden output suite with the unwrapped binary (see build-and-check).
         make -j"$(nproc)" -C tests/tests-asn1c-compiler check
         mv asn1c/asn1c asn1c/asn1c.real
@@ -327,12 +409,48 @@ jobs:
         chmod +x "$RUNNER_TEMP/noctx-bin/cc" "$RUNNER_TEMP/noctx-bin/gcc"
         export PATH="$RUNNER_TEMP/noctx-bin:$PATH"
         export REAL_CC="ccache /usr/bin/cc"
+        # PR Abjad: the wrapper must survive the whole run.  Re-assert it and
+        # re-verify no-ctx generation (recurring probe) before every suite:
+        # a `CCLD asn1c` relink overwrites asn1c/asn1c with an unwrapped
+        # binary, silently switching the pipeline to default-mode
+        # generation (discussion #38).  Without this guard the one-shot
+        # sanity probe passes while the tests run unwrapped minutes later.
+        ensure_wrapper() {
+          if [ "$(head -c 2 "$root/asn1c/asn1c" 2>/dev/null || true)" != "#!" ]; then
+            echo "::warning::asn1c wrapper was clobbered by a relink; reinstalling it"
+            cat > "$root/asn1c/asn1c" <<'WRAPPER'
+        #!/bin/sh
+        for a in "$@"; do
+          case "$a" in --rust) exec "$(dirname "$0")/asn1c.real" "$@";;
+          esac
+        done
+        exec "$(dirname "$0")/asn1c.real" -fno-ctx-members "$@"
+        WRAPPER
+            chmod +x "$root/asn1c/asn1c"
+          fi
+          probe=$(mktemp -d)
+          printf 'Probe DEFINITIONS ::= BEGIN\nProbe ::= SEQUENCE { id INTEGER, name UTF8String OPTIONAL }\nEND\n' > "$probe/probe.asn1"
+          (cd "$probe" && "$root/asn1c/asn1c" -S "$skel" -flink-skeletons probe.asn1) || exit 1
+          if grep -q '_asn_ctx' "$probe/Probe.h"; then
+            echo "::error::Wrapper regression: _asn_ctx present in generated Probe.h (asn1c ran unwrapped)"
+            exit 1
+          fi
+          grep -q 'ASN_CTX_OFFSET_EXTERNAL' "$probe/Probe.c" || exit 1
+          grep -q 'ASN1C_NO_CTX_MEMBERS' "$probe/asn_config.h" || exit 1
+          rm -rf "$probe"
+          echo "OK: asn1c wrapper intact; no-ctx generation verified (recurring guard)"
+        }
+        # $root is the VPATH build dir (_dist/_build); skeletons live in the
+        # unpacked dist tree next to it.
+        skel="$root/../skeletons"
+        ensure_wrapper
         fail=0
-        for d in libasn1common libasn1parser libasn1fix libasn1print libasn1compiler asn1-tools asn1c skeletons examples doc; do
+        for d in libasn1common libasn1parser libasn1fix libasn1print libasn1compiler asn1-tools skeletons examples doc; do
           echo "=== make -C $d check ==="
           make -j"$(nproc)" -C "$d" check CC="$NOCTX_CC" || fail=1
         done
         for d in tests-skeletons tests-rust-compiler tests-asn1c-smoke tests-c-compiler tests-randomized ioc-v2x ieee1609-ioc f1ap-regression; do
+          ensure_wrapper
           echo "=== make -C tests/$d check ==="
           make -j"$(nproc)" -C "tests/$d" check CC="$NOCTX_CC" LDFLAGS="$NOCTX_LDFLAGS" LIBS="-lm" || fail=1
         done
@@ -373,6 +491,23 @@ jobs:
     steps:
     - uses: actions/checkout@v5
 
+    - name: Neutralize asn1p_expr_str.h checkout-mtime staleness
+      # asn1p_expr_str.h is generated-but-committed with a make rule
+      # (asn1p_expr_str.h: expr-h.pl asn1p_expr.h, libasn1parser/Makefile.am).
+      # actions/checkout can leave it stale w.r.t. asn1p_expr.h / expr-h.pl by
+      # sub-second mtime ordering; the first `make` cannot notice (no
+      # .deps/*.Po depfiles exist yet), but a later `make -C libasn1parser
+      # check` regenerates it mid-run, which makes asn1c.o stale and the
+      # `CCLD asn1c` relink overwrites the -fno-ctx-members wrapper script
+      # with an unwrapped binary (discussion #38, PR Abjad).  Regenerate the
+      # header deliberately right after checkout so the rule can never fire
+      # later; abort if the regeneration drifts from the committed file.
+      run: |
+        (cd libasn1parser && ./expr-h.pl asn1p_expr.h > asn1p_expr_str.h.new)
+        diff libasn1parser/asn1p_expr_str.h.new libasn1parser/asn1p_expr_str.h
+        mv libasn1parser/asn1p_expr_str.h.new libasn1parser/asn1p_expr_str.h
+        echo "OK: asn1p_expr_str.h regenerated in place (fresh mtime; the expr-h.pl rule cannot fire mid-run)"
+
     - name: Set up ccache and clang
       run: |
         sudo apt-get update -qq
@@ -409,6 +544,14 @@ jobs:
 
     - name: make
       run: make -j"$(nproc)"
+
+    - name: make -C asn1c check (before the wrapper is installed)
+      # asn1c/ has no TESTS of its own; its only observed effect in the
+      # failing runs was the `CCLD asn1c` relink that overwrote the wrapper
+      # script with an unwrapped binary.  Run it while the real binary is
+      # still at asn1c/asn1c, where a relink is harmless (discussion #38,
+      # PR Abjad).
+      run: make -j"$(nproc)" -C asn1c check CC="$GITHUB_WORKSPACE/tests/no-ctx-cc"
 
     - name: tests-asn1c-compiler (golden output suite, unwrapped binary)
       run: make -j"$(nproc)" -C tests/tests-asn1c-compiler check
@@ -463,12 +606,47 @@ jobs:
         chmod +x "$RUNNER_TEMP/noctx-bin/cc" "$RUNNER_TEMP/noctx-bin/gcc"
         export PATH="$RUNNER_TEMP/noctx-bin:$PATH"
         export REAL_CC="ccache /usr/bin/clang"
+        # PR Abjad: the wrapper must survive the whole run.  Re-assert it and
+        # re-verify no-ctx generation (recurring probe) before every suite:
+        # a `CCLD asn1c` relink overwrites asn1c/asn1c with an unwrapped
+        # binary, silently switching the pipeline to default-mode generation
+        # (discussion #38).  Without this guard the one-shot sanity probe
+        # passes while the tests run unwrapped minutes later.
+        ensure_wrapper() {
+          if [ "$(head -c 2 "$root/asn1c/asn1c" 2>/dev/null || true)" != "#!" ]; then
+            echo "::warning::asn1c wrapper was clobbered by a relink; reinstalling it"
+            cat > "$root/asn1c/asn1c" <<'WRAPPER'
+        #!/bin/sh
+        for a in "$@"; do
+          case "$a" in --rust) exec "$(dirname "$0")/asn1c.real" "$@";;
+          esac
+        done
+        exec "$(dirname "$0")/asn1c.real" -fno-ctx-members "$@"
+        WRAPPER
+            chmod +x "$root/asn1c/asn1c"
+          fi
+          probe=$(mktemp -d)
+          printf 'Probe DEFINITIONS ::= BEGIN\nProbe ::= SEQUENCE { id INTEGER, name UTF8String OPTIONAL }\nEND\n' > "$probe/probe.asn1"
+          (cd "$probe" && "$root/asn1c/asn1c" -S "$skel" -flink-skeletons probe.asn1) || exit 1
+          if grep -q '_asn_ctx' "$probe/Probe.h"; then
+            echo "::error::Wrapper regression: _asn_ctx present in generated Probe.h (asn1c ran unwrapped)"
+            exit 1
+          fi
+          grep -q 'ASN_CTX_OFFSET_EXTERNAL' "$probe/Probe.c" || exit 1
+          grep -q 'ASN1C_NO_CTX_MEMBERS' "$probe/asn_config.h" || exit 1
+          rm -rf "$probe"
+          echo "OK: asn1c wrapper intact; no-ctx generation verified (recurring guard)"
+        }
+        root="$GITHUB_WORKSPACE"
+        skel="$GITHUB_WORKSPACE/skeletons"
+        ensure_wrapper
         fail=0
-        for d in libasn1common libasn1parser libasn1fix libasn1print libasn1compiler asn1-tools asn1c skeletons examples doc; do
+        for d in libasn1common libasn1parser libasn1fix libasn1print libasn1compiler asn1-tools skeletons examples doc; do
           echo "=== make -C $d check ==="
           make -j"$(nproc)" -C "$d" check CC="$NOCTX_CC" || fail=1
         done
         for d in tests-skeletons tests-rust-compiler tests-asn1c-smoke tests-c-compiler tests-randomized ioc-v2x ieee1609-ioc f1ap-regression; do
+          ensure_wrapper
           echo "=== make -C tests/$d check ==="
           make -j"$(nproc)" -C "tests/$d" check CC="$NOCTX_CC" REAL_CC=clang LDFLAGS="$NOCTX_LDFLAGS" LIBS="-lm" || fail=1
         done
