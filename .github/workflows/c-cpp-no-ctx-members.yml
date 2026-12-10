@@ -44,19 +44,25 @@ concurrency:
 #        references are weak, so those binaries keep observing plain entry
 #        points failing with RC_FAIL and every binary links even when some
 #        codecs are disabled (-no-gen-XER etc.).
-#      - Test scripts that invoke a hardcoded `cc` (tests-rust-compiler C
-#        cross-checkers) are routed through the no-ctx wrapper via a PATH
-#        shim during the check steps.
 #  * Every test passes under the flag; nothing is skipped, XFAIL, or
-#    informational.  Two suites are inherently mode-specific and run with
+#    informational.  Three suites are inherently mode-specific and run with
 #    the flag applied only where their own references request it:
 #      - tests-asn1c-compiler: golden files embed exact compiler output,
 #        which differs by design under the flag (the dedicated
 #        610-ext-ctx-ber-OK.asn1.+-fno-ctx-members golden still exercises the
 #        flag via its reference filename).  It runs before the wrapper is
 #        installed, i.e. with the unwrapped binary.
-#      - tests-rust-compiler: the rust backend rejects -fno-ctx-members, so
-#        the wrapper does not add it for --rust invocations.
+#      - tests-rust-compiler: the rust backend rejects -fno-ctx-members,
+#        and its C cross-checkers are default-mode conformance references
+#        comparing the Rust vectors against the default C backend (their
+#        fixtures hardcode default-mode struct layouts, and the asn_config.h
+#        generated for a -fno-ctx-members run redefines the layout anyway:
+#        both facts were established in discussion #38).  The whole suite
+#        therefore runs before the wrapper is installed, with the unwrapped
+#        binary and the plain `cc` the test scripts hardcode — exactly the
+#        golden-suite treatment.  Consequently no suite invoked by the
+#        wrapped check loops shells out to a hardcoded `cc` anymore, and no
+#        PATH shim is installed.
 #  * Jobs mirror c-cpp.yml: build-and-check (gcc, full make check + PKIX1),
 #    dist-no-ctx-members (make dist + VPATH build + full make check), and
 #    clang-sanitizers (full make check under clang with the extra UBSan
@@ -137,6 +143,13 @@ jobs:
       # gets -fno-ctx-members from its reference filename.
       run: make -j"$(nproc)" -C tests/tests-asn1c-compiler check
 
+    - name: tests-rust-compiler (rust backend suite, unwrapped binary and plain cc)
+      # The rust backend rejects -fno-ctx-members and its C cross-checkers
+      # are default-mode conformance references (see header comment); like
+      # the golden suite, the whole suite runs before the wrapper is
+      # installed, with the plain `cc` its test scripts hardcode.
+      run: make -j"$(nproc)" -C tests/tests-rust-compiler check
+
     - name: Wrap asn1c to inject -fno-ctx-members into every invocation
       run: |
         mv asn1c/asn1c asn1c/asn1c.real
@@ -187,15 +200,8 @@ jobs:
         NOCTX_CC="$GITHUB_WORKSPACE/tests/no-ctx-cc"
         NOCTX_WRAPS="-Wl,--wrap=asn_get_struct_ctx -Wl,--wrap=asn_get_struct_ctx_stack -Wl,--wrap=ANY_decode_jer -Wl,--wrap=OCTET_STRING_decode_xer_auto -Wl,--wrap=OCTET_STRING_decode_xer_base64 -Wl,--wrap=OCTET_STRING_decode_xer_binary -Wl,--wrap=OCTET_STRING_decode_xer_hex -Wl,--wrap=OCTET_STRING_decode_xer_utf8 -Wl,--wrap=OCTET_STRING_decode_jer_hex -Wl,--wrap=OCTET_STRING_decode_jer_utf8"
         NOCTX_LDFLAGS="$GITHUB_WORKSPACE/tests/no-ctx-wrap.o $NOCTX_WRAPS"
-        # Some test scripts (tests-rust-compiler) invoke a hardcoded `cc`
-        # for their C cross-checkers; route that through the no-ctx wrapper
-        # too via a PATH shim.  REAL_CC is an absolute command prefix, so the
-        # shim cannot recurse into itself.
-        mkdir -p "$RUNNER_TEMP/noctx-bin"
-        printf '#!/bin/sh\nexec "%s" "$@"\n' "$NOCTX_CC" > "$RUNNER_TEMP/noctx-bin/cc"
-        cp "$RUNNER_TEMP/noctx-bin/cc" "$RUNNER_TEMP/noctx-bin/gcc"
-        chmod +x "$RUNNER_TEMP/noctx-bin/cc" "$RUNNER_TEMP/noctx-bin/gcc"
-        export PATH="$RUNNER_TEMP/noctx-bin:$PATH"
+        # REAL_CC is an absolute command prefix, so the CC wrapper cannot
+        # recurse into itself via a PATH shim.
         export REAL_CC="ccache /usr/bin/cc"
         # PR Abjad: the wrapper must survive the whole run.  Re-assert it and
         # re-verify no-ctx generation (recurring probe) before every suite:
@@ -232,18 +238,21 @@ jobs:
         skel="$GITHUB_WORKSPACE/skeletons"
         ensure_wrapper
         fail=0
-        # Everything except tests/ (tests-asn1c-compiler already ran above).
-        for d in libasn1common libasn1parser libasn1fix libasn1print libasn1compiler asn1-tools skeletons examples doc; do
+        # Everything except tests/ (tests-asn1c-compiler and
+        # tests-rust-compiler already ran above, unwrapped).
+        for d in libasn1common libasn1parser libasn1fix libasn1print libasn1compiler asn1-tools asn1c skeletons examples doc; do
           echo "=== make -C $d check ==="
           make -j"$(nproc)" -C "$d" check CC="$NOCTX_CC" || fail=1
         done
-        # The runtime test suites under tests/, all with the wrapped compiler,
-        # the compat-layer CC wrapper, and the --wrap link layer (shared arena
-        # for type-specific/function-pointer decoder calls with ctx=0).  The
-        # wrap wrappers stay inert in binaries compiled without the compat
-        # header (check-610.-fno-ctx-members.c, check-ext-ctx.c), so their
+        # The runtime test suites under tests/ (tests-rust-compiler runs
+        # before the wrapper is installed, see its step above), all with the
+        # wrapped compiler, the compat-layer CC wrapper, and the --wrap link
+        # layer (shared arena for type-specific/function-pointer decoder
+        # calls with ctx=0).  The wrap wrappers stay inert in binaries
+        # compiled without the compat header
+        # (check-610.-fno-ctx-members.c, check-ext-ctx.c), so their
         # plain-entry-point RC_FAIL contract still holds there.
-        for d in tests-skeletons tests-rust-compiler tests-asn1c-smoke tests-c-compiler tests-randomized ioc-v2x ieee1609-ioc f1ap-regression; do
+        for d in tests-skeletons tests-asn1c-smoke tests-c-compiler tests-randomized ioc-v2x ieee1609-ioc f1ap-regression; do
           ensure_wrapper
           echo "=== make -C tests/$d check ==="
           make -j"$(nproc)" -C "tests/$d" check CC="$NOCTX_CC" LDFLAGS="$NOCTX_LDFLAGS" LIBS="-lm" || fail=1
@@ -370,8 +379,10 @@ jobs:
         # after wrapping, a relink would overwrite the wrapper script with
         # an unwrapped binary (discussion #38, PR Abjad).
         make -j"$(nproc)" -C asn1c check CC="$(pwd)/../tests/no-ctx-cc"
-        # Golden output suite with the unwrapped binary (see build-and-check).
+        # Golden output suite and rust backend suite with the unwrapped
+        # binary and plain cc (see build-and-check).
         make -j"$(nproc)" -C tests/tests-asn1c-compiler check
+        make -j"$(nproc)" -C tests/tests-rust-compiler check
         mv asn1c/asn1c asn1c/asn1c.real
         cat > asn1c/asn1c <<'WRAPPER'
         #!/bin/sh
@@ -399,15 +410,8 @@ jobs:
           -Wall -c ../tests/no-ctx-wrap.c -o ../tests/no-ctx-wrap.o
         # No SUBDIRS=... overrides on the command line (they would propagate
         # into every recursive sub-make); run each suite directory explicitly.
-        # Some test scripts (tests-rust-compiler) invoke a hardcoded `cc`
-        # for their C cross-checkers; route that through the no-ctx wrapper
-        # too via a PATH shim.  REAL_CC is an absolute command prefix, so the
-        # shim cannot recurse into itself.
-        mkdir -p "$RUNNER_TEMP/noctx-bin"
-        printf '#!/bin/sh\nexec "%s" "$@"\n' "$NOCTX_CC" > "$RUNNER_TEMP/noctx-bin/cc"
-        cp "$RUNNER_TEMP/noctx-bin/cc" "$RUNNER_TEMP/noctx-bin/gcc"
-        chmod +x "$RUNNER_TEMP/noctx-bin/cc" "$RUNNER_TEMP/noctx-bin/gcc"
-        export PATH="$RUNNER_TEMP/noctx-bin:$PATH"
+        # REAL_CC is an absolute command prefix, so the CC wrapper cannot
+        # recurse into itself via a PATH shim.
         export REAL_CC="ccache /usr/bin/cc"
         # PR Abjad: the wrapper must survive the whole run.  Re-assert it and
         # re-verify no-ctx generation (recurring probe) before every suite:
@@ -449,7 +453,7 @@ jobs:
           echo "=== make -C $d check ==="
           make -j"$(nproc)" -C "$d" check CC="$NOCTX_CC" || fail=1
         done
-        for d in tests-skeletons tests-rust-compiler tests-asn1c-smoke tests-c-compiler tests-randomized ioc-v2x ieee1609-ioc f1ap-regression; do
+        for d in tests-skeletons tests-asn1c-smoke tests-c-compiler tests-randomized ioc-v2x ieee1609-ioc f1ap-regression; do
           ensure_wrapper
           echo "=== make -C tests/$d check ==="
           make -j"$(nproc)" -C "tests/$d" check CC="$NOCTX_CC" LDFLAGS="$NOCTX_LDFLAGS" LIBS="-lm" || fail=1
@@ -556,6 +560,13 @@ jobs:
     - name: tests-asn1c-compiler (golden output suite, unwrapped binary)
       run: make -j"$(nproc)" -C tests/tests-asn1c-compiler check
 
+    - name: tests-rust-compiler (rust backend suite, unwrapped binary and plain cc)
+      # The rust backend rejects -fno-ctx-members and its C cross-checkers
+      # are default-mode conformance references (see header comment); like
+      # the golden suite, the whole suite runs before the wrapper is
+      # installed, with the plain `cc` its test scripts hardcode.
+      run: make -j"$(nproc)" -C tests/tests-rust-compiler check
+
     - name: Wrap asn1c to inject -fno-ctx-members into every invocation
       run: |
         mv asn1c/asn1c asn1c/asn1c.real
@@ -596,15 +607,8 @@ jobs:
         NOCTX_CC="$GITHUB_WORKSPACE/tests/no-ctx-cc"
         NOCTX_WRAPS="-Wl,--wrap=asn_get_struct_ctx -Wl,--wrap=asn_get_struct_ctx_stack -Wl,--wrap=ANY_decode_jer -Wl,--wrap=OCTET_STRING_decode_xer_auto -Wl,--wrap=OCTET_STRING_decode_xer_base64 -Wl,--wrap=OCTET_STRING_decode_xer_binary -Wl,--wrap=OCTET_STRING_decode_xer_hex -Wl,--wrap=OCTET_STRING_decode_xer_utf8 -Wl,--wrap=OCTET_STRING_decode_jer_hex -Wl,--wrap=OCTET_STRING_decode_jer_utf8"
         NOCTX_LDFLAGS="$GITHUB_WORKSPACE/tests/no-ctx-wrap.o $NOCTX_WRAPS"
-        # Some test scripts (tests-rust-compiler) invoke a hardcoded `cc`
-        # for their C cross-checkers; route that through the no-ctx wrapper
-        # too via a PATH shim.  REAL_CC is an absolute command prefix, so the
-        # shim cannot recurse into itself.
-        mkdir -p "$RUNNER_TEMP/noctx-bin"
-        printf '#!/bin/sh\nexec "%s" "$@"\n' "$NOCTX_CC" > "$RUNNER_TEMP/noctx-bin/cc"
-        cp "$RUNNER_TEMP/noctx-bin/cc" "$RUNNER_TEMP/noctx-bin/gcc"
-        chmod +x "$RUNNER_TEMP/noctx-bin/cc" "$RUNNER_TEMP/noctx-bin/gcc"
-        export PATH="$RUNNER_TEMP/noctx-bin:$PATH"
+        # REAL_CC is an absolute command prefix, so the CC wrapper cannot
+        # recurse into itself via a PATH shim.
         export REAL_CC="ccache /usr/bin/clang"
         # PR Abjad: the wrapper must survive the whole run.  Re-assert it and
         # re-verify no-ctx generation (recurring probe) before every suite:
@@ -645,7 +649,7 @@ jobs:
           echo "=== make -C $d check ==="
           make -j"$(nproc)" -C "$d" check CC="$NOCTX_CC" || fail=1
         done
-        for d in tests-skeletons tests-rust-compiler tests-asn1c-smoke tests-c-compiler tests-randomized ioc-v2x ieee1609-ioc f1ap-regression; do
+        for d in tests-skeletons tests-asn1c-smoke tests-c-compiler tests-randomized ioc-v2x ieee1609-ioc f1ap-regression; do
           ensure_wrapper
           echo "=== make -C tests/$d check ==="
           make -j"$(nproc)" -C "tests/$d" check CC="$NOCTX_CC" REAL_CC=clang LDFLAGS="$NOCTX_LDFLAGS" LIBS="-lm" || fail=1
