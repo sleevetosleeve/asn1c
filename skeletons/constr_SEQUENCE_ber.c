@@ -340,6 +340,7 @@ _sequence_decode_group_ber(const asn_codec_ctx_t *codec_ctx,
 		(const asn_SEQUENCE_specifics_t *)td->specifics;
 	const asn_TYPE_member_t *elements = td->elements;
 	void *st = *struct_ptr;
+	int st_fresh = 0;	/* Target structure was allocated by this call. */
 	asn_struct_ctx_t *ctx;
 	size_t consumed = 0;
 	asn_dec_rval_t rval = {RC_FAIL, 0};
@@ -354,11 +355,16 @@ _sequence_decode_group_ber(const asn_codec_ctx_t *codec_ctx,
 
 	if(!specs->extension_group || td->elements_count == 0)
 		GROUP_RETURN(RC_FAIL);
+	st_fresh = (st == 0);
 	if(st == 0) {
 		st = *struct_ptr = CALLOC(1, specs->struct_size);
 		if(st == 0) GROUP_RETURN(RC_FAIL);
 	}
-	ctx = asn_get_struct_ctx(codec_ctx, st, specs->ctx_offset, specs);
+	if(st_fresh)
+		asn_struct_ctx_forget_range(codec_ctx, st, specs->struct_size);
+	ctx = st_fresh
+		? asn_get_struct_ctx_fresh(codec_ctx, st, specs->ctx_offset, specs)
+		: asn_get_struct_ctx(codec_ctx, st, specs->ctx_offset, specs);
 	if(!ctx) GROUP_RETURN(RC_FAIL);
 	if(ASN__STACK_OVERFLOW_CHECK(codec_ctx)) GROUP_RETURN(RC_FAIL);
 	if(ctx->phase == 0) {
@@ -426,6 +432,7 @@ SEQUENCE_decode_ber(const asn_codec_ctx_t *opt_codec_ctx,
      * Parts of the structure being constructed.
      */
     void *st = *struct_ptr;  /* Target structure. */
+    int st_fresh = 0;  /* Target structure was allocated by this call. */
     asn_struct_ctx_t *ctx;   /* Decoder context */
 
     ber_tlv_tag_t tlv_tag;  /* T from TLV */
@@ -439,17 +446,22 @@ SEQUENCE_decode_ber(const asn_codec_ctx_t *opt_codec_ctx,
     /*
      * Create the target structure if it is not present already.
      */
+    st_fresh = (st == 0);
     if(st == 0) {
         st = *struct_ptr = CALLOC(1, specs->struct_size);
         if(st == 0) {
             RETURN(RC_FAIL);
         }
     }
+    if(st_fresh)
+        asn_struct_ctx_forget_range(opt_codec_ctx, st, specs->struct_size);
 
     /*
      * Restore parsing context.
      */
-    ctx = asn_get_struct_ctx(opt_codec_ctx, st, specs->ctx_offset, specs);
+    ctx = st_fresh
+        ? asn_get_struct_ctx_fresh(opt_codec_ctx, st, specs->ctx_offset, specs)
+        : asn_get_struct_ctx(opt_codec_ctx, st, specs->ctx_offset, specs);
     if(!ctx) RETURN(RC_FAIL);
 
 	/*
