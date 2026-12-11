@@ -20,7 +20,7 @@ int get_asn1c_environment_version(void) { return ASN1C_ENVIRONMENT_VERSION; }
  * that RC_WMORE resumes find the same frame again.
  */
 static asn_struct_ctx_t *asn_ext_ctx_get2(asn_struct_external_ctx_t *ext, void *st,
-                                  const void *type_key, int ptr_is_stack) {
+                                  const void *type_key, int ptr_class) {
 	size_t i;
 	if(!ext || !st) return 0;
 	for(i = 0; i < ext->frames_used && i < ASN_EXT_CTX_INLINE_FRAMES; i++)
@@ -36,7 +36,7 @@ static asn_struct_ctx_t *asn_ext_ctx_get2(asn_struct_external_ctx_t *ext, void *
 		asn_struct_ctx_frame_t *f = &ext->inline_frames[ext->frames_used++];
 		f->st = st;
 		f->type_key = type_key;
-		f->ptr_is_stack = (unsigned char)ptr_is_stack;
+		f->ptr_class = (unsigned char)ptr_class;
 		memset(&f->ctx, 0, sizeof(f->ctx));
 		return &f->ctx;
 	}
@@ -60,7 +60,7 @@ static asn_struct_ctx_t *asn_ext_ctx_get2(asn_struct_external_ctx_t *ext, void *
 		if(!f) return 0;
 		f->st = st;
 		f->type_key = type_key;
-		f->ptr_is_stack = (unsigned char)ptr_is_stack;
+		f->ptr_class = (unsigned char)ptr_class;
 		ext->heap_frames[ext->frames_used - ASN_EXT_CTX_INLINE_FRAMES] = f;
 		ext->frames_used++;
 		return &f->ctx;
@@ -75,8 +75,14 @@ asn_struct_ctx_t *asn_ext_ctx_get(asn_struct_external_ctx_t *ext, void *st,
 static void
 asn__free_frame_ptr(asn_struct_ctx_frame_t *f) {
 #if !defined(ASN_DISABLE_BER_SUPPORT)
-	if(f->ptr_is_stack) {
+	switch(f->ptr_class) {
+	case ASN_PTR_OWNED_STACKCHAIN:
 		asn__free_decode_stack(f->ctx.ptr);
+		return;
+	case ASN_PTR_BORROWED_STATIC:
+	case ASN_PTR_BORROWED_STACK_UNSAVED:
+		/* Not owned by the context: freeing it would free a global
+		 * or a dead stack frame. Just drop the pointer. */
 		return;
 	}
 #endif
@@ -108,6 +114,25 @@ asn_ext_ctx_find_frame(asn_struct_external_ctx_t *ext, void *st,
 }
 
 /*
+ * Like asn_ext_ctx_get2, but also re-affirms ptr_class on an existing frame.
+ * Used by the borrowed-static getters: the decoders that store borrowed
+ * pointers never store owned scratch in the same frame, so restating the
+ * class is safe and keeps plain getter resumes untouched.
+ */
+static asn_struct_ctx_t *
+asn_ext_ctx_get_class(asn_struct_external_ctx_t *ext, void *st,
+                      const void *type_key, int ptr_class) {
+	asn_struct_ctx_frame_t *f;
+	if(!ext || !st) return 0;
+	f = asn_ext_ctx_find_frame(ext, st, type_key);
+	if(f) {
+		f->ptr_class = (unsigned char)ptr_class;
+		return &f->ctx;
+	}
+	return asn_ext_ctx_get2(ext, st, type_key, ptr_class);
+}
+
+/*
  * Fresh-structure lookup: the caller guarantees st was allocated (or
  * equivalently zeroed) at the start of this decode call, so a frame left
  * behind by an earlier decode of a struct freed at this address carries no
@@ -117,17 +142,17 @@ asn_ext_ctx_find_frame(asn_struct_external_ctx_t *ext, void *st,
  */
 static asn_struct_ctx_t *
 asn_ext_ctx_get_fresh(asn_struct_external_ctx_t *ext, void *st,
-                     const void *type_key, int ptr_is_stack) {
+                     const void *type_key, int ptr_class) {
 	asn_struct_ctx_frame_t *f;
 	if(!ext || !st) return 0;
 	f = asn_ext_ctx_find_frame(ext, st, type_key);
 	if(f) {
 		asn__free_frame_ptr(f);
 		memset(&f->ctx, 0, sizeof(f->ctx));
-		f->ptr_is_stack = (unsigned char)ptr_is_stack;
+		f->ptr_class = (unsigned char)ptr_class;
 		return &f->ctx;
 	}
-	return asn_ext_ctx_get2(ext, st, type_key, ptr_is_stack);
+	return asn_ext_ctx_get2(ext, st, type_key, ptr_class);
 }
 
 void
@@ -204,7 +229,35 @@ asn_struct_ctx_t *asn_get_struct_ctx_stack(const asn_codec_ctx_t *opt_codec_ctx,
 		if(opt_codec_ctx && opt_codec_ctx->ext_struct_ctx)
 			return asn_ext_ctx_get2(
 				(asn_struct_external_ctx_t *)opt_codec_ctx->ext_struct_ctx,
-				st, type_key, 1);
+				st, type_key, ASN_PTR_OWNED_STACKCHAIN);
+		return 0;
+	}
+	if(!st) return 0;
+	return (asn_struct_ctx_t *)((char *)st + ctx_offset);
+}
+
+asn_struct_ctx_t *asn_get_struct_ctx_borrowed_static(const asn_codec_ctx_t *opt_codec_ctx,
+                                     void *st, unsigned ctx_offset,
+                                     const void *type_key) {
+	if(ctx_offset == ASN_CTX_OFFSET_EXTERNAL) {
+		if(opt_codec_ctx && opt_codec_ctx->ext_struct_ctx)
+			return asn_ext_ctx_get_class(
+				(asn_struct_external_ctx_t *)opt_codec_ctx->ext_struct_ctx,
+				st, type_key, ASN_PTR_BORROWED_STATIC);
+		return 0;
+	}
+	if(!st) return 0;
+	return (asn_struct_ctx_t *)((char *)st + ctx_offset);
+}
+
+asn_struct_ctx_t *asn_get_struct_ctx_borrowed_static_fresh(const asn_codec_ctx_t *opt_codec_ctx,
+                                     void *st, unsigned ctx_offset,
+                                     const void *type_key) {
+	if(ctx_offset == ASN_CTX_OFFSET_EXTERNAL) {
+		if(opt_codec_ctx && opt_codec_ctx->ext_struct_ctx)
+			return asn_ext_ctx_get_fresh(
+				(asn_struct_external_ctx_t *)opt_codec_ctx->ext_struct_ctx,
+				st, type_key, ASN_PTR_BORROWED_STATIC);
 		return 0;
 	}
 	if(!st) return 0;
@@ -218,7 +271,7 @@ asn_struct_ctx_t *asn_get_struct_ctx_fresh(const asn_codec_ctx_t *opt_codec_ctx,
 		if(opt_codec_ctx && opt_codec_ctx->ext_struct_ctx)
 			return asn_ext_ctx_get_fresh(
 				(asn_struct_external_ctx_t *)opt_codec_ctx->ext_struct_ctx,
-				st, type_key, 0);
+				st, type_key, ASN_PTR_OWNED_HEAP);
 		return 0;
 	}
 	if(!st) return 0;
@@ -232,7 +285,7 @@ asn_struct_ctx_t *asn_get_struct_ctx_stack_fresh(const asn_codec_ctx_t *opt_code
 		if(opt_codec_ctx && opt_codec_ctx->ext_struct_ctx)
 			return asn_ext_ctx_get_fresh(
 				(asn_struct_external_ctx_t *)opt_codec_ctx->ext_struct_ctx,
-				st, type_key, 1);
+				st, type_key, ASN_PTR_OWNED_STACKCHAIN);
 		return 0;
 	}
 	if(!st) return 0;

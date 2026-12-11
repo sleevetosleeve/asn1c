@@ -51,15 +51,39 @@ typedef struct asn_struct_ctx_s {
  * RC_WMORE resumes, and reset it with asn_struct_external_ctx_reset() before
  * a fresh decode.
  */
+
+/*
+ * Ownership class of ctx->ptr for the external-arena frames below. It is
+ * consulted only by the arena's release paths (asn_struct_external_ctx_reset
+ * and the fresh-allocation releases): default-mode code stores the parsing
+ * context in the embedded _asn_ctx member, and nothing in default mode frees
+ * ctx->ptr on reset, so the classes matter only for -fno-ctx-members code.
+ * Values 0 and 1 keep the historical meanings of ptr_is_stack == 0/1.
+ */
+enum asn_ptr_class {
+	/* ctx.ptr is a single FREEMEM-owned scratch block. */
+	ASN_PTR_OWNED_HEAP = 0,
+	/* ctx.ptr is a struct _stack chain (octet-string BER/CER decoder). */
+	ASN_PTR_OWNED_STACKCHAIN = 1,
+	/* ctx.ptr points into static memory (descriptor member tables kept as
+	 * resume state by the SET JER/XER decoders). Never freed: freeing it
+	 * would free a global (glibc: "free(): invalid pointer"). */
+	ASN_PTR_BORROWED_STATIC = 2,
+	/* ctx.ptr points at storage owned by a decoder stack frame that ends
+	 * with the invocation and is not saved anywhere. Never freed. No
+	 * current decoder stores this class; it is reserved so the release
+	 * paths already distinguish "borrowed" from "owned". */
+	ASN_PTR_BORROWED_STACK_UNSAVED = 3
+};
+
 typedef struct asn_struct_ctx_frame_s {
 	void *st;		/* Structure instance this frame belongs to */
 	const void *type_key;	/* Owning type specifics: distinguishes nested
 				   inline members that share the same base address
 				   (e.g. a single-member SEQUENCE wrapper), which a
 				   purely address-keyed arena could not tell apart */
-	unsigned char ptr_is_stack;	/* ctx.ptr is a struct _stack chain
-					   (octet-string BER/CER decoder), not a
-					   single block */
+	unsigned char ptr_class;	/* enum asn_ptr_class: how the release paths
+					   must (not) free ctx.ptr */
 	asn_struct_ctx_t ctx;	/* Its parsing context */
 } asn_struct_ctx_frame_t;
 
@@ -110,6 +134,22 @@ asn_struct_ctx_t *asn_get_struct_ctx(const struct asn_codec_ctx_s *opt_codec_ctx
  * the whole chain, not just its head.
  */
 asn_struct_ctx_t *asn_get_struct_ctx_stack(const struct asn_codec_ctx_s *opt_codec_ctx,
+                                     void *st, unsigned ctx_offset,
+                                     const void *type_key);
+/*
+ * Borrowed-static variants: the decoder will store a pointer into static
+ * memory (a borrowed descriptor member table) in ctx.ptr as resume state,
+ * so the arena frame is classed ASN_PTR_BORROWED_STATIC and the release
+ * paths never free it (freeing a global is a crash, not a leak). With an
+ * embedded ctx_offset the variants are equivalent to the plain ones. On an
+ * existing arena frame the class is re-affirmed: the decoders that need
+ * this variant never store owned scratch in the same frame.
+ */
+asn_struct_ctx_t *asn_get_struct_ctx_borrowed_static(const struct asn_codec_ctx_s *opt_codec_ctx,
+                                     void *st, unsigned ctx_offset,
+                                     const void *type_key);
+/* Fresh-structure variant of the above, see the fresh variants below. */
+asn_struct_ctx_t *asn_get_struct_ctx_borrowed_static_fresh(const struct asn_codec_ctx_s *opt_codec_ctx,
                                      void *st, unsigned ctx_offset,
                                      const void *type_key);
 /*

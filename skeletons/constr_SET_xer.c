@@ -520,9 +520,12 @@ _SET_xer_prepare(const asn_codec_ctx_t *codec,
     }
     if(st_fresh)
         asn_struct_ctx_forget_range(codec, *st, (*specs)->struct_size);
+    /* ctx.ptr holds a borrowed static descriptor member table as resume
+     * state; the borrowed-static variants keep the arena release paths from
+     * ever freeing it (freeing a global). */
     *ctx = st_fresh
-        ? asn_get_struct_ctx_fresh(codec, *st, (*specs)->ctx_offset, *specs)
-        : asn_get_struct_ctx(codec, *st, (*specs)->ctx_offset, *specs);
+        ? asn_get_struct_ctx_borrowed_static_fresh(codec, *st, (*specs)->ctx_offset, *specs)
+        : asn_get_struct_ctx_borrowed_static(codec, *st, (*specs)->ctx_offset, *specs);
     if(!*ctx) return -1;
     return 0;
 }

@@ -219,10 +219,19 @@ typedefs, plus `BMPString_t`/`UniversalString_t` which alias them):
   real, stable value address (the stack-view shuttle collided across
   sequential ANYs; that was the PKIX1 failure fixed in #26).
 - The octet-string BER/CER `_stack` scratch in `ctx->ptr` is a linked chain,
-  so arena frames carry a `ptr_is_stack` flag (set via
+  so arena frames carry a `ptr_class` ownership class (enum `asn_ptr_class`,
+  superseding the old `ptr_is_stack` flag; set via
   `asn_get_struct_ctx_stack()` at the three string fetch sites) and
   `asn_struct_external_ctx_reset()` frees the whole chain via
   `asn__free_decode_stack()` instead of just the head.
+- `ctx->ptr` is not always owned scratch: the SET JER/XER decoders store a
+  *borrowed static* descriptor member table there as resume state. Frames
+  classed `ASN_PTR_BORROWED_STATIC` (set via the
+  `asn_get_struct_ctx_borrowed_static[_fresh]()` variants at those two
+  acquisition sites) are never freed by the release paths — freeing the
+  global would crash. `ASN_PTR_BORROWED_STACK_UNSAVED` is the reserved
+  counterpart for pointers into storage that dies with the decoder
+  invocation; no current decoder uses it.
 - `_xer_decode_state` (XER incremental hex/base64 state) deliberately stays
   embedded in `OCTET_STRING_t` for now — it is not `asn_struct_ctx_t` and would
   need its own arena slot; possible follow-up.

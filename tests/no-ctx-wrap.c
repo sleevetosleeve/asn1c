@@ -79,6 +79,8 @@ NOCTX_WEAK extern asn_struct_ctx_t *__real_asn_get_struct_ctx(const asn_codec_ct
 NOCTX_WEAK extern asn_struct_ctx_t *__real_asn_get_struct_ctx_stack(const asn_codec_ctx_t *, void *, unsigned, const void *);
 NOCTX_WEAK extern asn_struct_ctx_t *__real_asn_get_struct_ctx_fresh(const asn_codec_ctx_t *, void *, unsigned, const void *);
 NOCTX_WEAK extern asn_struct_ctx_t *__real_asn_get_struct_ctx_stack_fresh(const asn_codec_ctx_t *, void *, unsigned, const void *);
+NOCTX_WEAK extern asn_struct_ctx_t *__real_asn_get_struct_ctx_borrowed_static(const asn_codec_ctx_t *, void *, unsigned, const void *);
+NOCTX_WEAK extern asn_struct_ctx_t *__real_asn_get_struct_ctx_borrowed_static_fresh(const asn_codec_ctx_t *, void *, unsigned, const void *);
 NOCTX_WEAK extern void __real_asn_struct_ctx_forget_range(const asn_codec_ctx_t *, void *, size_t);
 
 asn_struct_ctx_t *
@@ -116,6 +118,31 @@ __wrap_asn_get_struct_ctx_fresh(const asn_codec_ctx_t *o, void *st,
         return __real_asn_get_struct_ctx_fresh(&c, st, ctx_offset, type_key);
     }
     return __real_asn_get_struct_ctx_fresh(o, st, ctx_offset, type_key);
+}
+
+asn_struct_ctx_t *
+__wrap_asn_get_struct_ctx_borrowed_static(const asn_codec_ctx_t *o, void *st,
+                                unsigned ctx_offset, const void *type_key) {
+    if(noctx_needs_arena(o) && ctx_offset == ASN_CTX_OFFSET_EXTERNAL && st) {
+        asn_codec_ctx_t c = noctx_arena_ctx(o);
+        return __real_asn_get_struct_ctx_borrowed_static(&c, st, ctx_offset,
+                                                         type_key);
+    }
+    return __real_asn_get_struct_ctx_borrowed_static(o, st, ctx_offset,
+                                                    type_key);
+}
+
+asn_struct_ctx_t *
+__wrap_asn_get_struct_ctx_borrowed_static_fresh(const asn_codec_ctx_t *o, void *st,
+                                unsigned ctx_offset, const void *type_key) {
+    if(noctx_needs_arena(o) && ctx_offset == ASN_CTX_OFFSET_EXTERNAL && st) {
+        asn_codec_ctx_t c = noctx_arena_ctx(o);
+        return __real_asn_get_struct_ctx_borrowed_static_fresh(&c, st,
+                                                               ctx_offset,
+                                                               type_key);
+    }
+    return __real_asn_get_struct_ctx_borrowed_static_fresh(o, st, ctx_offset,
+                                                           type_key);
 }
 
 asn_struct_ctx_t *
