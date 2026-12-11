@@ -261,8 +261,13 @@ ANY_to_octet_view(const ANY_t *value, OCTET_STRING_t *view) {
     view->buf = value->buf;
     view->size = (size_t)value->size;
 #else
-    /* ANY_t is layout-identical to OCTET_STRING_t in this mode. */
-    if(value->size && !value->buf) return -1;
+    /* ANY_t is layout-identical to OCTET_STRING_t in this mode.  size_t is
+     * unsigned here, so the default-mode `size < 0` rejection is impossible;
+     * bound it the same way ANY_assign_decoded() does so a poisoned size
+     * (e.g. (size_t)-1) is rejected up front instead of reaching the OER/CBOR
+     * encoders and wrapping their length accounting (check-APER-SET,
+     * discussion #38). */
+    if(value->size > INT_MAX || (value->size && !value->buf)) return -1;
     *view = *value;
 #endif
     return 0;
