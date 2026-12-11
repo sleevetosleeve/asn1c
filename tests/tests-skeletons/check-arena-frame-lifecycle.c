@@ -24,6 +24,12 @@
  * relies on the allocator reusing the freed address, which glibc does
  * deterministically; ASan's quarantine makes this part vacuously green
  * there, which is why Part 1 exists.
+ *
+ * Part 3 pins the borrowed-pointer ownership class: a frame classed
+ * ASN_PTR_BORROWED_STATIC (SET JER/XER resume state points into a static
+ * descriptor member table) must survive every release path without the
+ * release attempting to free the static pointer, while owned classes
+ * around it are still released. Deterministic under every sanitizer.
  */
 #include <assert.h>
 #include <stdio.h>
@@ -145,10 +151,76 @@ check_decode_reuse(void) {
     }
 }
 
+/* Part 3: borrowed-static frames are never freed on release, but owned
+ * frames around them still are. */
+static void
+check_borrowed_static(void) {
+    static int static_member_table[4];  /* stands in for a descriptor table */
+    static OCTET_STRING_t borrowed;
+    static OCTET_STRING_t owned;
+    void *owned_scratch;
+    asn_struct_ctx_t *ctx;
+
+    init_arena();
+
+    /* A borrowed-static frame whose ctx.ptr points into static memory. */
+    ctx = asn_get_struct_ctx_borrowed_static(&codec_ctx, &borrowed,
+                                             ASN_CTX_OFFSET_EXTERNAL,
+                                             &asn_SPC_OCTET_STRING_specs);
+    assert(ctx);
+    ctx->phase = 5;
+    ctx->ptr = (void *)&static_member_table[1];
+
+    /* Re-affirming the class on an existing frame keeps the state intact
+     * (this is the RC_WMORE resume path of the SET decoders). */
+    ctx = asn_get_struct_ctx_borrowed_static(&codec_ctx, &borrowed,
+                                             ASN_CTX_OFFSET_EXTERNAL,
+                                             &asn_SPC_OCTET_STRING_specs);
+    assert(ctx && ctx->phase == 5
+           && ctx->ptr == (void *)&static_member_table[1]);
+
+    /* The fresh variant releases the frame's state but NOT the static
+     * pointer (the pre-fix code called free() on it). */
+    ctx = asn_get_struct_ctx_borrowed_static_fresh(&codec_ctx, &borrowed,
+                                                   ASN_CTX_OFFSET_EXTERNAL,
+                                                   &asn_SPC_OCTET_STRING_specs);
+    assert(ctx && ctx->phase == 0 && ctx->ptr == 0);
+
+    /* An owned frame next to a borrowed one is still released properly. */
+    ctx = asn_get_struct_ctx_borrowed_static(&codec_ctx, &borrowed,
+                                             ASN_CTX_OFFSET_EXTERNAL,
+                                             &asn_SPC_OCTET_STRING_specs);
+    assert(ctx);
+    ctx->ptr = (void *)&static_member_table[2];
+    owned_scratch = CALLOC(1, 16);
+    assert(owned_scratch);
+    ctx = asn_get_struct_ctx(&codec_ctx, &owned, ASN_CTX_OFFSET_EXTERNAL,
+                             &asn_SPC_OCTET_STRING_specs);
+    assert(ctx);
+    ctx->ptr = owned_scratch;
+
+    /* Whole-arena reset: must free the owned scratch, must not even try
+     * to free the static pointer (crash / ASan bad-free pre-fix), and must
+     * leave the arena empty either way. */
+    asn_struct_external_ctx_reset(&ext);
+    assert(ext.frames_used == 0 && ext.heap_frames == 0);
+
+    /* asn_struct_ctx_forget_range() shares the release path; a borrowed
+     * static pointer inside the range must not be freed either. */
+    ctx = asn_get_struct_ctx_borrowed_static(&codec_ctx, &borrowed,
+                                             ASN_CTX_OFFSET_EXTERNAL,
+                                             &asn_SPC_OCTET_STRING_specs);
+    assert(ctx);
+    ctx->ptr = (void *)&static_member_table[3];
+    asn_struct_ctx_forget_range(&codec_ctx, &borrowed, sizeof(borrowed));
+    assert(ctx->phase == 0 && ctx->ptr == 0);
+}
+
 int
 main(void) {
     check_fresh_api();
     check_decode_reuse();
+    check_borrowed_static();
     printf("check-arena-frame-lifecycle: OK\n");
     return 0;
 }
